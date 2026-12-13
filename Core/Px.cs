@@ -12,8 +12,8 @@ public static class Tuning
     /// window size. Every size below that is given in grid cells or counted in
     /// grid pixels is derived from it, so it can be changed in this one place.
     ///
-    /// Chosen by measurement among heights from 576 to 720 (SimTest with
-    /// SIM_MEASURE=1; setup at 1600x900, every simulator screen at six window
+    /// Chosen by measurement among heights from 576 to 720 (against a mock of
+    /// the game screens; setup at 1600x900, every mock screen at six window
     /// sizes; debug build, ButtonMin lowered to 0.50 while measuring so that
     /// no candidate was cut short). "Genuine" is the lowest score of a button
     /// that really is on screen, "look-alike" the highest score of a recorded
@@ -50,7 +50,7 @@ public static class Tuning
     /// lower of its likeness as a whole and the likeness of its least alike
     /// part (see Px.WeakestPart).
     ///
-    /// Derived from the simulator measurements at Grid 720:
+    /// Derived from the mock-screen measurements at Grid 720:
     ///   lowest genuine score           0.800  (a real button, window of another size)
     ///   highest look-alike score       0.343  (another button of the same style in the same place)
     ///   highest score of anything else 0.000

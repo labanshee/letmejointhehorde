@@ -1,6 +1,6 @@
 namespace Latchkey;
 
-/// <summary>Time source. The simulator supplies one that only moves when someone sleeps.</summary>
+/// <summary>Time source. Kept behind an interface so tests can supply a clock that only moves when something sleeps.</summary>
 public interface IClock
 {
     long NowMs { get; }
@@ -15,8 +15,8 @@ public sealed class RealClock : IClock
 
 /// <summary>
 /// Everything the program can do with the game: look at it and act like a
-/// person at the keyboard and mouse. The real game window and the test
-/// simulator both implement this.
+/// person at the keyboard and mouse. The real game window implements this;
+/// a mock can stand in for it in tests.
 /// </summary>
 public interface IGameSurface
 {
