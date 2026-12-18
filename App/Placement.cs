@@ -36,7 +36,7 @@ public static class Geometry
     }
 }
 
-/// <summary>Where to put the tool's own things so they stay off what the tool reads.</summary>
+/// <summary>Where to put the tool's own things so they stay off what the tool looks at and clicks.</summary>
 public static class Placement
 {
     /// <summary>
@@ -168,58 +168,6 @@ public static class HumanPath
             path.Add((i == steps ? to : new Point((int)Math.Round(x), (int)Math.Round(y)), StepMs));
         }
         return path;
-    }
-}
-
-/// <summary>
-/// Works out how long the person has left mouse and keyboard alone. Windows
-/// only reports the time of the last input of any kind, and the tool's own
-/// clicks and keys count as input there; so the tool says when it sent
-/// something, and input seen at that time is not taken to be the person's.
-/// Times are Windows ticks (32-bit milliseconds, which wrap around).
-/// </summary>
-public sealed class IdleTracker
-{
-    /// <summary>Input reported up to this long after the tool's own is taken to be the tool's.</summary>
-    public const int SlackMs = 60;
-
-    private readonly object gate = new();
-    private bool started, sentAny;
-    private uint personLast, ownLast;
-
-    /// <summary>Call just before sending input, with the last-input tick Windows reports at that moment.</summary>
-    public void BeforeOwnInput(uint lastInputTick)
-    {
-        lock (gate) Observe(lastInputTick);
-    }
-
-    /// <summary>Call right after sending input, with the current tick.</summary>
-    public void AfterOwnInput(uint nowTick)
-    {
-        lock (gate) { ownLast = nowTick; sentAny = true; }
-    }
-
-    /// <summary>Milliseconds since the person's last input, as far as can be told.</summary>
-    public int IdleMs(uint nowTick, uint lastInputTick)
-    {
-        lock (gate)
-        {
-            Observe(lastInputTick);
-            int idle = unchecked((int)(nowTick - personLast));
-            return idle < 0 ? 0 : idle;
-        }
-    }
-
-    private void Observe(uint lastInputTick)
-    {
-        if (!started)
-        {
-            started = true;
-            personLast = lastInputTick;
-            return;
-        }
-        bool own = sentAny && unchecked((int)(lastInputTick - ownLast)) <= SlackMs;
-        if (!own && unchecked((int)(lastInputTick - personLast)) > 0) personLast = lastInputTick;
     }
 }
 

@@ -1,92 +1,50 @@
 namespace Latchkey;
 
-/// <summary>
-/// Every number that was chosen rather than derived. None of these has been
-/// tried against the real game.
-/// </summary>
+/// <summary>Every number that was chosen rather than derived.</summary>
 public static class Tuning
 {
     // ---- looking -----------------------------------------------------------
     /// <summary>
-    /// All pictures are compared on a grid this many cells tall, whatever the
-    /// window size. Every size below that is given in grid cells or counted in
-    /// grid pixels is derived from it, so it can be changed in this one place.
-    ///
-    /// Chosen by measurement among heights from 576 to 720 (against a mock of
-    /// the game screens; setup at 1600x900, every mock screen at six window
-    /// sizes; debug build, ButtonMin lowered to 0.50 while measuring so that
-    /// no candidate was cut short). "Genuine" is the lowest score of a button
-    /// that really is on screen, "look-alike" the highest score of a recorded
-    /// button laid over a different button of the same style, "look" the time
-    /// for one full look at a 3840x2160 picture showing a message box (the
-    /// most work):
-    ///
-    ///   grid  genuine  look-alike   gap   same message  other message  look
-    ///    576   0.572     0.388     0.18      0.952          0.143      67 ms
-    ///    600   0.615     0.368     0.25      0.929          0.144      72 ms
-    ///    648   0.565     0.385     0.18      0.967          0.145      79 ms
-    ///    720   0.800     0.343     0.46      0.953          0.146      91 ms
-    ///
-    /// The gap is what keeps one button from being taken for another. 720 has
-    /// by far the widest - about twice that of 600 and two and a half times
-    /// that of 576 and 648 - because the common window heights reduce to it
-    /// by simple ratios (2160:3, 1080:1.5, 900:1.25, 720:1), so lettering
-    /// lands on the cells the same way at every size. It costs 24 ms more per
-    /// look than 576 and still uses under half of the fifth-of-a-second limit
-    /// in an unoptimised build. The message text reads equally well at all
-    /// four. So: 720.
+    /// Pictures are compared on a grid this many cells tall, whatever the
+    /// window size; sizes below that are given in grid cells derive from it.
     /// </summary>
     public const int Grid = 720;
     /// <summary>A picture counts as black when no colour value anywhere is above this.</summary>
     public const int BlackMax = 1;
-    /// <summary>Size, in grid cells, of the patch remembered around an ordinary click.</summary>
-    public const int PatchW = Grid * 16 / 135, PatchH = Grid * 8 / 135;
-    /// <summary>Size, in grid cells, of the patch remembered around the choice button.</summary>
-    public const int ChoicePatch = Grid * 19 / 135;
-    /// <summary>How far (grid cells, each way) a patch may be shifted to line up.</summary>
+    /// <summary>Size, in grid cells, of the picture remembered of the button that opens character creation.</summary>
+    public const int LookW = Grid * 16 / 135, LookH = Grid * 8 / 135;
+    /// <summary>How far (grid cells, each way) that picture may be shifted to line up.</summary>
     public const int Shift = Grid / 270;
     /// <summary>
-    /// Score (-1..1) a button needs to count as "on screen". The score is the
-    /// lower of its likeness as a whole and the likeness of its least alike
-    /// part (see Px.WeakestPart).
+    /// Score (-1..1) the place of the create-character button needs to count
+    /// as "the character list is showing". The score is the lower of its
+    /// likeness as a whole and the likeness of its least alike part.
     ///
-    /// Derived from the mock-screen measurements at Grid 720:
-    ///   lowest genuine score           0.800  (a real button, window of another size)
-    ///   highest look-alike score       0.343  (another button of the same style in the same place)
-    ///   highest score of anything else 0.000
-    /// The two mistakes are not equally bad. Taking a look-alike for the real
-    /// button can end in pressing the wrong button; missing a real button only
-    /// abandons the attempt without submitting and logs the score. So the
-    /// value is set two thirds of the way up the gap, leaving twice as much
-    /// room below it as above: 0.343 + (0.800 - 0.343) * 2 / 3 = 0.65.
-    /// In the real game both ends will move; the detailed log gives every
-    /// score, so this can be re-placed in the real gap the same way.
+    /// Measured on the real game (a 2560x1440 window): the button itself, with
+    /// the mouse elsewhere, scored 1.00 at the start of twelve attempts; the
+    /// same place on a character creation page scored -0.21; a button of this
+    /// kind with the mouse resting on it (bright red, white lettering) scored
+    /// 0.51 against its normal look. The value is the middle between the
+    /// last two that must be told apart, 1.00 and 0.51.
     /// </summary>
-    public const double ButtonMin = 0.65;
-    /// <summary>Likeness the choice patch needs, to either of its two looks, to count as visible.</summary>
-    public const double ChoiceVisibleMin = 0.55;
+    public const double ListMin = 0.75;
     /// <summary>
-    /// Choice ratio (0 = exactly the selected look, 1 = exactly the unselected look) at or below which it is selected.
-    /// Measured at Grid 720: selected reads at most 0.041, unselected at least 0.975, at every window size.
+    /// Setup only: likeness as a whole at which two pictures of the place of
+    /// the create-character button are the same button, mouse on it or not.
+    /// Measured on the real game: the same button in its two looks 0.84 to
+    /// 0.89; that place on a creation page -0.07.
     /// </summary>
-    public const double ChoiceSelectedMax = 0.30;
-    /// <summary>Choice ratio at or above which it is clearly unselected.</summary>
-    public const double ChoiceUnselectedMin = 0.70;
+    public const double SameButtonMin = 0.6;
     /// <summary>
-    /// Likeness of the message text needed to call it the recorded
-    /// "unavailable" message. Measured at Grid 720: the same message scores at
-    /// least 0.953 at every window size, any other message at most 0.146.
-    /// Neither mistake is clearly the worse one (a wrong "unavailable" only
-    /// retries; a wrong "other" is counted and kept as a picture), so the
-    /// value is the middle of the gap: (0.953 + 0.146) / 2 = 0.55.
+    /// Likeness of the list area to how it looked when the attempt started
+    /// below which it "no longer shows the list". Measured on the real game:
+    /// the list itself 1.00, the same area on a creation page -0.08.
     /// </summary>
-    public const double MessageSameMin = 0.55;
-    /// <summary>How far (grid cells, each way) the message text may be shifted relative to the found OK button to line up.</summary>
-    public const int MessageShift = 1;
-    /// <summary>Grid cells trimmed off each side of the message area before comparing its text.</summary>
-    public const int MessageInset = Grid / 60;
+    public const double ListGoneMax = 0.5;
+    /// <summary>When a look cannot tell where the game is, the mouse is moved away and it looks again, this many times in all.</summary>
+    public const int UnclearLooks = 4;
     /// <summary>
-    /// A button must also match part by part: its patch is cut into windows of a
+    /// A button must also match part by part: its picture is cut into windows of a
     /// quarter of its width and a third of its height (overlapping by half) and
     /// the least alike window counts. PartQuietStd (colour steps) is the amount
     /// of texture below which a window stops mattering.
@@ -101,64 +59,100 @@ public static class Tuning
     public const int ListBlock = Grid / 90;
     /// <summary>How far outside everything seen before a block must be to count as changed.</summary>
     public const int ListMargin = 10;
-    /// <summary>How many changed blocks mean "a new character is there".</summary>
+    /// <summary>How many changed blocks mean "the list looks different".</summary>
     public const int ListChangedMin = 6;
-    /// <summary>Pictures taken of the list before an attempt and again afterwards.</summary>
-    public const int ListSamples = 3;
-    public const int ListSampleGapMs = 130;
-    /// <summary>Likeness the remembered list picture needs to pin down where the list sits in a differently shaped window.</summary>
-    public const double ListAnchorMin = 0.5, ListAnchorLead = 0.1;
+    /// <summary>Pictures of the list taken to learn what it looks like: many the first time (anything that moves by itself shows its whole range), a few before every later attempt.</summary>
+    public const int ListLearnSamples = 8, ListLearnGapMs = 300;
+    public const int ListSamples = 3, ListSampleGapMs = 130;
+    /// <summary>Pictures taken to decide whether the list looks different. A block only counts if it is different in every one of them, so nothing that comes and goes can look like a new character.</summary>
+    public const int ListCheckSamples = 6, ListCheckGapMs = 400;
+    /// <summary>
+    /// A list that looks different is looked at again this many times, this
+    /// far apart, before it is believed: a list that is only slow to fill in
+    /// again must not be taken for a new character.
+    /// </summary>
+    public const int ListConfirmRounds = 3, ListConfirmGapMs = 3000;
+    /// <summary>Smallest list area accepted in setup (grid cells each way).</summary>
+    public const int ListAreaMinSize = Grid * 2 / 27;
+
+    // ---- the place of the Okay button --------------------------------------
+    /// <summary>Size, in grid cells, of the small box watched around the Okay click: small enough to lie inside the button.</summary>
+    public const int SpotW = Grid / 15, SpotH = Grid / 72;
+    /// <summary>Mean colour change (0..255) of that box that counts as "something appeared or went away there".</summary>
+    public const double SpotChangedMin = 25;
+    /// <summary>
+    /// A message stands still; the animated figure behind it does not. What
+    /// has appeared in that box only counts as a message once two looks in a
+    /// row differ by no more than this (mean colour change, 0..255).
+    /// </summary>
+    public const double SpotSteadyMax = 4;
 
     // ---- setup -------------------------------------------------------------
-    /// <summary>Two patches this alike are the same screen (used to step back to a frame without mouse-over glow).</summary>
-    public const double SameScreenMin = 0.5;
-    /// <summary>An earlier frame is "before the glow" when at least GlowMinPixels patch pixels differ by more than GlowPixelDiff colour steps.</summary>
-    public const double GlowPixelDiff = 6;
-    public const int GlowMinPixels = Grid * Grid / 24300; // a fixed share of the picture area: 21 grid pixels at 720
-    /// <summary>A recorded element already this alike in the previous step's picture is on the same page.</summary>
-    public const double SamePageMin = 0.6;
-    /// <summary>Fewest pixels that must differ between the selected and unselected choice looks.</summary>
-    public const int ChoiceMaskMin = Grid * Grid / 14580; // a fixed share of the picture area: 35 grid pixels at 720
-    public const double ChoiceDiffFloor = 8, ChoiceDiffShare = 0.3, ChoiceDiffMinPeak = 10;
-    /// <summary>Mean colour change of a block that counts as "the message box covers this".</summary>
-    public const double MessageDiffMin = 6;
-    /// <summary>Limits on the message area around the OK click, in window heights.</summary>
-    public const double MessageHalfWidth = 0.45, MessageAbove = 0.35, MessageBelow = 0.08;
-    public const int ListAreaMinSize = Grid * 2 / 27;
+    /// <summary>A picture taken this soon after a click may still show what was there before it.</summary>
+    public const int AfterClickMs = 250;
+    /// <summary>The mouse counts as "on the button" when it is within the button's picture widened by this many grid cells.</summary>
+    public const int MouseClear = Grid / 60;
 
     // ---- running: timings (ms) --------------------------------------------
     public const int PollMs = 200;
-    public const int ElementWaitMs = 6000;
-    public const int BeforeClickMs = 150;
-    public const int AfterClickMs = 250;
-    public const int ChoiceConfirmMs = 2500;
-    /// <summary>Extra wait after clicking the game's Randomize button, so the name it makes up is in place before the next step.</summary>
-    public const int AfterRandomizeMs = 600;
-    public const int NoReactionMs = 8000;
-    public const int ListSettleMs = 600;
-    public const int ListSecondLookMs = 2000;
-    public const int UnknownAfterSubmitMs = 180_000;
-    public const int SlowPollAfterMs = 20_000, SlowPollMs = 2000;
+    /// <summary>After the mouse has moved away, the game needs a moment to draw a button without its mouse-over look.</summary>
+    public const int AfterParkMs = 200;
+    /// <summary>
+    /// After the create-character click: if the character list is still
+    /// plainly showing after OpenWaitMs, the click did nothing. While the
+    /// picture cannot be judged (black while the page loads), it waits up to
+    /// OpenMaxMs. On the real game the page was there within 0.6 s.
+    /// </summary>
+    public const int OpenWaitMs = 6000, OpenMaxMs = 20_000;
+    /// <summary>Pause after a page has appeared, before the first click on it.</summary>
+    public const int PageSettleMs = 1500;
+    /// <summary>Pause after a click that stays on the same page (race, class).</summary>
+    public const int StepMs = 900;
+    /// <summary>
+    /// Race and class are each clicked this many times. Clicking what is
+    /// selected already changes nothing, and a click the game happened to miss
+    /// would otherwise leave whatever race it picked at random - possibly one
+    /// that can be created.
+    /// </summary>
+    public const int ChoiceClicks = 2;
+    /// <summary>Pause after the Customize click, for the page with the name to appear.</summary>
+    public const int CustomizeMs = 2500;
+    /// <summary>Pause after the random-name click: the game asks its server for the name, and it must be in place before Finish.</summary>
+    public const int RandomNameMs = 2500;
+    /// <summary>After Finish: the shortest and longest wait for the game's answer before clicking Okay.</summary>
+    public const int AnswerMinMs = 1200, AnswerMaxMs = 15_000;
+    /// <summary>Pause after the Okay click.</summary>
+    public const int OkayMs = 900;
+    /// <summary>After a Back click that leads to another page: the wait before the next click. After the last one: how long to wait for the character list.</summary>
+    public const int BackStepMs = 1500, BackLastWaitMs = 4000;
+    /// <summary>
+    /// How many times Okay and the Back clicks are gone through to get back to
+    /// the list after one attempt, and the wait before the second time; that
+    /// wait doubles each further time (a slow answer may still be on its way).
+    /// </summary>
+    public const int ReturnRounds = 5, RoundGapMs = 3000;
+    /// <summary>How many times one click is tried when the mouse did not get there.</summary>
+    public const int ClickTries = 3;
+    public const int ClickRetryMs = 400;
+    /// <summary>Back on the list: pause before judging whether it looks different.</summary>
+    public const int ListSettleMs = 700;
     public const int WaitingLookMs = 3000;
     public const int NotReadyRetryMs = 5000;
     public const int InterruptionWaitMs = 3000;
-    public const int IdleNeededMs = 3000, IdleCheckMs = 500;
+    /// <summary>An attempt that lost sight of the game is only carried on if the game is back within this time; after longer, anything may be showing.</summary>
+    public const int ResumeWithinMs = 30_000;
     public const int KeepPictureEveryMs = 60_000;
-    public const int LeaveStepWaitMs = 2500;
-    public const int LeaveTries = 8;
 
     // ---- running: pauses between attempts (ms) ----------------------------
     public const int SlowMinMs = 60_000, SlowMaxMs = 120_000;
     public const int NormalMinMs = 20_000, NormalMaxMs = 40_000;
     public const int FastMinMs = 6_000, FastMaxMs = 12_000;
 
-    // ---- running: when to give up -----------------------------------------
-    public const int OtherMessageSlowAfter = 2;
-    public const int OtherMessageSlowFactor = 3;
-    public const int OtherMessageGiveUp = 5;
-    public const int SilentGiveUp = 3;
-    public const int NoReactionGiveUp = 3;
-    public const int AbandonGiveUp = 3;
+    // ---- running: when to give up or warn ---------------------------------
+    /// <summary>Attempts in a row in which the create-character button did not open character creation.</summary>
+    public const int NoOpenGiveUp = 3;
+    /// <summary>Attempts in a row with no message after Finish before the person is warned (the run goes on).</summary>
+    public const int NoMessageWarn = 5;
 }
 
 /// <summary>Picture arithmetic on the common grid.</summary>
@@ -168,7 +162,7 @@ internal static class Px
 
     public static bool IsBlack(Frame f) => f.Rgb.AsSpan().IndexOfAnyExceptInRange((byte)0, (byte)Tuning.BlackMax) < 0;
 
-    private static void Taps(int first, int count, double scale, int limit, out int[] start, out int[] n, out float[] weight, out int max)
+    private static void Taps(int first, int count, double scale, out int[] start, out int[] n, out float[] weight, out int max)
     {
         max = (int)Math.Ceiling(scale) + 2;
         start = new int[count];
@@ -194,8 +188,6 @@ internal static class Px
             }
             n[i] = used;
             for (int k = 0; k < used; k++) weight[i * max + k] = (float)(weight[i * max + k] / sum);
-            // indexes are clamped by the caller through 'limit'
-            _ = limit;
         }
     }
 
@@ -207,8 +199,8 @@ internal static class Px
     public static byte[] Extract(Frame f, int x0, int y0, int w, int h)
     {
         double scale = f.H / (double)Tuning.Grid;
-        Taps(x0, w, scale, f.W, out int[] cs, out int[] cn, out float[] cw, out int cmax);
-        Taps(y0, h, scale, f.H, out int[] rs, out int[] rn, out float[] rw, out int rmax);
+        Taps(x0, w, scale, out int[] cs, out int[] cn, out float[] cw, out int cmax);
+        Taps(y0, h, scale, out int[] rs, out int[] rn, out float[] rw, out int rmax);
         var result = new byte[w * h * 3];
         byte[] src = f.Rgb;
         int W = f.W, H = f.H;
@@ -249,34 +241,30 @@ internal static class Px
     /// <summary>
     /// Likeness of shape, -1..1, between a template and the same-sized part of
     /// a larger window starting at (ox, oy). Brightness and contrast changes
-    /// do not lower it, so a button with and without glow still agree.
-    /// Pixels whose 'skip' entry is non-zero are left out.
+    /// do not lower it. A picture with next to nothing in it scores 0.
     /// </summary>
-    public static double Likeness(byte[] t, int tw, int th, byte[] win, int ww, int ox, int oy, byte[]? skip = null)
+    public static double Likeness(byte[] t, int tw, int th, byte[] win, int ww, int ox, int oy)
     {
-        double n = 0;
-        Span<double> sa = stackalloc double[3], sb = stackalloc double[3];
+        double n = (double)tw * th;
+        if (n < 8) return 0;
+        double sa0 = 0, sa1 = 0, sa2 = 0, sb0 = 0, sb1 = 0, sb2 = 0;
         for (int y = 0; y < th; y++)
         {
             int a = y * tw * 3, b = ((y + oy) * ww + ox) * 3;
             for (int x = 0; x < tw; x++, a += 3, b += 3)
             {
-                if (skip != null && skip[y * tw + x] != 0) continue;
-                n++;
-                sa[0] += t[a]; sa[1] += t[a + 1]; sa[2] += t[a + 2];
-                sb[0] += win[b]; sb[1] += win[b + 1]; sb[2] += win[b + 2];
+                sa0 += t[a]; sa1 += t[a + 1]; sa2 += t[a + 2];
+                sb0 += win[b]; sb1 += win[b + 1]; sb2 += win[b + 2];
             }
         }
-        if (n < 8) return 0;
-        double ma0 = sa[0] / n, ma1 = sa[1] / n, ma2 = sa[2] / n;
-        double mb0 = sb[0] / n, mb1 = sb[1] / n, mb2 = sb[2] / n;
+        double ma0 = sa0 / n, ma1 = sa1 / n, ma2 = sa2 / n;
+        double mb0 = sb0 / n, mb1 = sb1 / n, mb2 = sb2 / n;
         double saa = 0, sbb = 0, sab = 0;
         for (int y = 0; y < th; y++)
         {
             int a = y * tw * 3, b = ((y + oy) * ww + ox) * 3;
             for (int x = 0; x < tw; x++, a += 3, b += 3)
             {
-                if (skip != null && skip[y * tw + x] != 0) continue;
                 double a0 = t[a] - ma0, a1 = t[a + 1] - ma1, a2 = t[a + 2] - ma2;
                 double b0 = win[b] - mb0, b1 = win[b + 1] - mb1, b2 = win[b + 2] - mb2;
                 saa += a0 * a0 + a1 * a1 + a2 * a2;
@@ -290,6 +278,9 @@ internal static class Px
     }
 
     public static double Likeness(byte[] a, byte[] b, int w, int h) => Likeness(a, w, h, b, w, 0, 0);
+
+    /// <summary>True if a picture has too little in it to be told apart from anything else by its shape.</summary>
+    public static bool IsFlat(byte[] rgb, int w, int h) => Likeness(rgb, rgb, w, h) < 0.5;
 
     /// <summary>
     /// The likeness of the least alike part. The template is cut into small
@@ -344,39 +335,19 @@ internal static class Px
         return lowest;
     }
 
-    /// <summary>Mean colour difference (0..255) between a template and part of a window; optionally only where 'only' is non-zero.</summary>
-    public static double Difference(byte[] t, int tw, int th, byte[] win, int ww, int ox, int oy, byte[]? only = null)
+    /// <summary>Mean colour difference (0..255) between two equally sized pictures.</summary>
+    public static double Difference(byte[] a, byte[] b)
     {
-        double sum = 0, n = 0;
-        for (int y = 0; y < th; y++)
-        {
-            int a = y * tw * 3, b = ((y + oy) * ww + ox) * 3;
-            for (int x = 0; x < tw; x++, a += 3, b += 3)
-            {
-                if (only != null && only[y * tw + x] == 0) continue;
-                sum += Math.Abs(t[a] - win[b]) + Math.Abs(t[a + 1] - win[b + 1]) + Math.Abs(t[a + 2] - win[b + 2]);
-                n += 3;
-            }
-        }
-        return n == 0 ? 0 : sum / n;
+        if (a.Length == 0 || a.Length != b.Length) return 0;
+        long sum = 0;
+        for (int i = 0; i < a.Length; i++) sum += Math.Abs(a[i] - b[i]);
+        return sum / (double)a.Length;
     }
 
-    public static double Difference(byte[] a, byte[] b, int w, int h) => Difference(a, w, h, b, w, 0, 0);
-
-    /// <summary>How many pixels of two equally sized patches differ by more than 'by' colour steps (mean over the three colours).</summary>
-    public static int CountDifferent(byte[] a, byte[] b, double by)
+    /// <summary>Mean colour of each block of an area, three bytes per block.</summary>
+    public static byte[] Blocks(byte[] rgb, int w, int h, int block)
     {
-        int count = 0;
-        for (int i = 0; i + 2 < a.Length; i += 3)
-            if ((Math.Abs(a[i] - b[i]) + Math.Abs(a[i + 1] - b[i + 1]) + Math.Abs(a[i + 2] - b[i + 2])) / 3.0 > by) count++;
-        return count;
-    }
-
-    /// <summary>Mean colour of each block of the list area, three bytes per block.</summary>
-    public static byte[] Blocks(byte[] rgb, int w, int h, int block, out int bw, out int bh)
-    {
-        bw = Math.Max(1, w / block);
-        bh = Math.Max(1, h / block);
+        int bw = Math.Max(1, w / block), bh = Math.Max(1, h / block);
         var result = new byte[bw * bh * 3];
         for (int by = 0; by < bh; by++)
         {

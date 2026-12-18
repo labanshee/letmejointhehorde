@@ -141,11 +141,13 @@ internal sealed class SetupController : IDisposable
         while (active)
         {
             long began = clock.NowMs;
+            Rectangle client = game.Client();
+            Point mouse = Native.CursorPosition();
             Frame? picture = game.Capture();
             if (picture != null)
             {
                 shelf.Add(picture);
-                if (awaitingList) LookForList(picture);
+                if (awaitingList) LookForList(picture, client, mouse, shelf.Generation);
             }
             else shelf.Clear(); // out of sight: what was seen before may no longer be what is there
             int left = PictureEveryMs - (int)(clock.NowMs - began);
@@ -155,17 +157,22 @@ internal sealed class SetupController : IDisposable
 
     /// <summary>
     /// The person is on the way back to the character list: lets the session
-    /// see this picture (on the user-interface thread), so that setup ends by
-    /// itself as soon as the list is showing again.
+    /// see this picture (on the user-interface thread), together with where
+    /// the mouse was when it was taken, so that setup ends by itself as soon
+    /// as the list is showing again.
     /// </summary>
-    private void LookForList(Frame picture)
+    private void LookForList(Frame picture, Rectangle client, Point mouse, int generation)
     {
+        if (client.Width <= 0 || client.Height <= 0) return;
         try
         {
             ui.BeginInvoke(() =>
             {
                 if (!active || Session.Finished) return;
-                if (Session.Arrived(picture) && Session.Result != null) Finished?.Invoke(Session.Result);
+                if (generation != shelf.Generation) return; // the bar has moved since: the picture may show it elsewhere
+                (double mx, double my) = Geometry.ToFractions(client, mouse);
+                List<RectangleF> covered = Geometry.Covered(client, ownWindows());
+                if (Session.Arrived(picture, mx, my, covered) && Session.Result != null) Finished?.Invoke(Session.Result);
             });
         }
         catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException) { }
@@ -198,7 +205,8 @@ internal sealed class SetupController : IDisposable
         (double fx, double fy) = Geometry.ToFractions(client, at);
         List<RectangleF> covered = Geometry.Covered(client, ownWindows());
         remark = "";
-        Session.Click(fx, fy, time, before, covered);
+        // the session wants what the game looked like just before the click: the latest of those pictures
+        Session.Click(fx, fy, time, before.Count > 0 ? before[^1] : null, covered);
     }
 
     /// <summary>Runs one of the session's commands (from a button on the bar).</summary>
@@ -206,18 +214,23 @@ internal sealed class SetupController : IDisposable
     {
         if (!active) return;
         remark = "";
-        Frame? now = null;
-        if (id == SetupSession.CmdDone)
+        if (id != SetupSession.CmdDone)
         {
-            now = game.Capture();
-            if (now == null)
-            {
-                remark = "The game is not the window in front, so I cannot check that the character list is showing. Click on the game and press this again.";
-                Changed?.Invoke();
-                return;
-            }
+            Session.Command(id);
+            return;
         }
-        Session.Command(id, now);
+        // "I am back on the character list": the session checks that against what the game shows right now
+        Rectangle client = game.Client();
+        Point mouse = Native.CursorPosition();
+        Frame? now = game.Capture();
+        if (now == null || client.Width <= 0 || client.Height <= 0)
+        {
+            remark = "The game is not the window in front, so I cannot check that the character list is showing. Click on the game and press this again.";
+            Changed?.Invoke();
+            return;
+        }
+        (double mx, double my) = Geometry.ToFractions(client, mouse);
+        Session.Command(id, now, mx, my, Geometry.Covered(client, ownWindows()));
         if (Session.Finished && Session.Result != null) Finished?.Invoke(Session.Result);
     }
 
