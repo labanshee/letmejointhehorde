@@ -5,13 +5,13 @@ using System.Media;
 namespace Latchkey.App;
 
 /// <summary>
-/// The main window: choose the game, teach the steps, check, run, stop.
+/// The main window: choose the game, show the clicks once, run, stop.
 /// It owns the floating bars and the background work, and is the only place
 /// that decides what the program is doing at any moment.
 /// </summary>
 internal sealed class MainForm : Form
 {
-    // ---- choices made for this window (all untested starting values) ---------
+    // ---- choices made for this window ----------------------------------------
     /// <summary>The system-wide stop shortcut: Ctrl+Alt+F9.</summary>
     public const string StopShortcut = "Ctrl+Alt+F9";
     private const uint StopModifiers = Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT, StopKey = 0x78; // 0x78 = F9
@@ -20,19 +20,17 @@ internal sealed class MainForm : Form
     private const int FollowEveryMs = 250;
     /// <summary>How often, while nothing is going on, the program looks whether the game's window is there.</summary>
     private const int LookForGameEveryMs = 2000;
-    /// <summary>How often the check view looks at the game.</summary>
-    private const int CheckEveryMs = 400;
     /// <summary>Most lines kept in the activity list.</summary>
     private const int ActivityMax = 500;
     /// <summary>Sizes of the floating bars at 100% scaling, in pixels.</summary>
-    private static readonly Size SetupBarSize = new(720, 230), SetupBarNarrowSize = new(720, 310), CheckBarSize = new(620, 104), RunBarSize = new(520, 84);
+    private static readonly Size SetupBarSize = new(720, 230), SetupBarNarrowSize = new(720, 310), RunBarSize = new(520, 84);
 
     private const string RiskNotice =
-        "The risk is yours. Latchkey moves the real mouse and types on the real keyboard for you. " +
+        "The risk is yours. Latchkey moves and clicks the real mouse for you. " +
         "Automating input may break a game's terms of service and can lead to action against your account, " +
         "including suspension or a permanent ban. Whether to use it is your decision alone.";
 
-    private enum Mode { Idle, Setup, Check, Running }
+    private enum Mode { Idle, Setup, Running }
 
     private readonly TextLog log;
     private readonly PictureStore pictures = new(AppFiles.PictureFolder);
@@ -52,18 +50,17 @@ internal sealed class MainForm : Form
     private Rectangle barSpot, barSpotFor;
     private float barScale;
     private SetupController? teaching;
-    private CancellationTokenSource? runStop, checkStop;
+    private CancellationTokenSource? runStop;
 
     // ---- controls ------------------------------------------------------------
     private readonly Label gameLabel = Wrapping(""), setupLabel = Wrapping(""), shortcutLabel = Wrapping(""),
         statusHead = Wrapping("Not running."), statusDetail = Wrapping("");
     private readonly ListBox windowList = new() { IntegralHeight = false, Height = 72, Dock = DockStyle.Fill, HorizontalScrollbar = true };
     private readonly Button refreshButton = Push("Refresh the list"), useButton = Push("This is the game"),
-        setupButton = Push("Start setup"), checkButton = Push("Check view"),
+        setupButton = Push("Start setup"),
         startButton = Push("Start"), stopButton = Push("Stop  (" + StopShortcut + ")"), folderButton = Push("Open the folder with the log and pictures"),
         alarmButton = new() { Text = "SILENCE THE ALARM", AutoSize = true, Visible = false, BackColor = Color.FromArgb(200, 30, 30), ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Padding = new Padding(16, 10, 16, 10), Margin = new Padding(3, 8, 3, 3) };
     private readonly ComboBox speedBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
-    private readonly CheckBox idleBox = new() { Text = "Before each attempt, wait until I have left mouse and keyboard alone for a few seconds", AutoSize = true };
     private readonly ListBox activity = new() { IntegralHeight = false, Dock = DockStyle.Fill, HorizontalScrollbar = true, MinimumSize = new Size(0, 110) };
 
     public MainForm(TextLog log)
@@ -82,13 +79,11 @@ internal sealed class MainForm : Form
         refreshButton.Click += (_, _) => RefreshWindowList();
         useButton.Click += (_, _) => ChooseGame();
         setupButton.Click += (_, _) => StartSetup();
-        checkButton.Click += (_, _) => StartCheck();
         startButton.Click += (_, _) => StartRun();
         stopButton.Click += (_, _) => StopEverything();
         alarmButton.Click += (_, _) => StopEverything();
         folderButton.Click += (_, _) => OpenFolder();
         speedBox.SelectedIndexChanged += (_, _) => SettingsChanged();
-        idleBox.CheckedChanged += (_, _) => SettingsChanged();
         follow.Tick += (_, _) => Tick();
 
         LoadEverything();
@@ -163,8 +158,7 @@ internal sealed class MainForm : Form
             settings.SetColumnSpan(control, 2);
         }
         Setting("Speed", speedBox);
-        Wide(idleBox);
-        Wide(Wrapping("Latchkey types no name: on every attempt it clicks the game's own Randomize button, which you show it in setup."));
+        Wide(Wrapping("Latchkey only clicks. It presses no keys and types no name: on every attempt it clicks the game's own Randomize button, which you show it in setup."));
 
         var root = new TableLayoutPanel { ColumnCount = 1, Dock = DockStyle.Fill, Padding = new Padding(10), AutoScroll = true };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -172,7 +166,7 @@ internal sealed class MainForm : Form
         {
             notice,
             Group("1.  The game", Column(gameLabel, windowList, Row(refreshButton, useButton))),
-            Group("2.  Setup - show Latchkey the steps once", Column(setupLabel, Row(setupButton, checkButton))),
+            Group("2.  Setup - show Latchkey the clicks once", Column(setupLabel, Row(setupButton))),
             Group("3.  Settings", settings),
             Group("4.  Run", Column(Row(startButton, stopButton), shortcutLabel, statusHead, statusDetail, alarmButton)),
             new Label { Text = "Activity", AutoSize = true, Margin = new Padding(3, 8, 3, 0) },
@@ -205,7 +199,7 @@ internal sealed class MainForm : Form
         base.OnHandleCreated(e);
         hotkeyOn = Native.RegisterHotKey(Handle, StopHotkeyId, StopModifiers, StopKey);
         shortcutLabel.Text = hotkeyOn
-            ? $"Stop shortcut: {StopShortcut}. It works from anywhere, also while the game has the keyboard, and stops running, setup, the check view and the alarm at once."
+            ? $"Stop shortcut: {StopShortcut}. It works from anywhere, also while the game has the keyboard, and stops running, setup and the alarm at once."
             : $"The stop shortcut {StopShortcut} could not be set up, probably because another program uses it. Stop with the Stop button here or on the floating bar instead.";
     }
 
@@ -293,16 +287,20 @@ internal sealed class MainForm : Form
     {
         bool idle = mode == Mode.Idle;
         string? problem = setup.Problem();
-        setupLabel.Text = problem == null
-            ? $"A setup is saved ({setup.Steps.Count} clicks per attempt). Use the check view before the first run. You can redo setup at any time."
-            : "No usable setup yet. Bring the game to its character list while what you want is still unavailable, then press Start setup.";
+        if (problem == null)
+            setupLabel.Text = $"A setup is saved. It was made with the game's picture at {setup.PictureWidth} x {setup.PictureHeight} pixels and only fits that size. " +
+                              "Watch the first attempt of a run. You can redo setup at any time.";
+        else if (setup.FromOlderVersion && setup.Version != 0)
+            setupLabel.Text = "The saved setup was made with an earlier version of Latchkey and cannot be used any more. Run setup again - it takes about a minute. " +
+                              "Bring the game to its character list while what you want is still unavailable, then press Start setup.";
+        else
+            setupLabel.Text = "No usable setup yet. Bring the game to its character list while what you want is still unavailable, then press Start setup.";
         setupButton.Text = problem == null ? "Redo setup" : "Start setup";
         setupButton.Enabled = idle;
-        checkButton.Enabled = idle && problem == null;
         startButton.Enabled = idle;
         stopButton.Enabled = !idle || alarm.IsOn;
         refreshButton.Enabled = useButton.Enabled = windowList.Enabled = idle;
-        speedBox.Enabled = idleBox.Enabled = idle;
+        speedBox.Enabled = idle;
         alarmButton.Visible = alarm.IsOn;
     }
 
@@ -330,9 +328,9 @@ internal sealed class MainForm : Form
             AddActivity("The saved setup could not be read and is ignored: " + e.Message);
         }
         setup.Settings ??= new Settings();
+        if (setup.FromOlderVersion) AddActivity("The saved setup was made with an earlier version of Latchkey and cannot be used any more. Run setup again (step 2).");
 
         speedBox.SelectedIndex = Math.Clamp((int)setup.Settings.Speed, 0, 2);
-        idleBox.Checked = setup.Settings.WaitForIdle;
         loading = false;
 
         game.Choose(choice.ProcessName, choice.WindowTitle, IntPtr.Zero);
@@ -368,9 +366,7 @@ internal sealed class MainForm : Form
     private void SettingsChanged()
     {
         if (loading || mode != Mode.Idle) return;
-        Settings s = setup.Settings;
-        s.Speed = (Speed)Math.Clamp(speedBox.SelectedIndex, 0, 2);
-        s.WaitForIdle = idleBox.Checked;
+        setup.Settings.Speed = (Speed)Math.Clamp(speedBox.SelectedIndex, 0, 2);
         SaveSetup();
     }
 
@@ -464,7 +460,7 @@ internal sealed class MainForm : Form
         float scale = Native.ScaleOfMonitor(window);
         if (client != barSpotFor || Math.Abs(scale - barScale) > 0.001f)
         {
-            barSpot = mode == Mode.Setup ? SetupSpot(client, scale) : ReadingSpot(client, scale, window);
+            barSpot = mode == Mode.Setup ? SetupSpot(client, scale) : RunSpot(client, scale, window);
             barSpotFor = client;
             barScale = scale;
             game.SetBar(barSpot);
@@ -486,16 +482,16 @@ internal sealed class MainForm : Form
         return new Rectangle(x, setupBarAtBottom ? client.Bottom - size.Height : client.Top, size.Width, size.Height);
     }
 
-    /// <summary>Check view and running: somewhere that touches nothing the tool reads.</summary>
-    private Rectangle ReadingSpot(Rectangle client, float scale, IntPtr window)
+    /// <summary>Running: somewhere that touches nothing the tool looks at or clicks.</summary>
+    private Rectangle RunSpot(Rectangle client, float scale, IntPtr window)
     {
-        Size size = Scaled(mode == Mode.Check ? CheckBarSize : RunBarSize, scale);
-        List<Rectangle> avoid = setup.IsComplete ? Eyes.ReadAreas(setup, client).Select(a => a.Rect).ToList() : new List<Rectangle>();
+        Size size = Scaled(RunBarSize, scale);
+        List<Rectangle> avoid = setup.IsComplete ? Eyes.Watched(setup, client).Select(a => a.Rect).ToList() : new List<Rectangle>();
         Rectangle spot = Placement.PlaceBar(client, size, avoid, Screen.FromHandle(window).Bounds, out bool clear);
         if (!clear && !barWarned)
         {
             barWarned = true;
-            string warning = "Warning: there is no place for the floating bar that is off everything Latchkey reads. It now covers part of it, and some screens may not be recognised. A larger game window gives more room.";
+            string warning = "Warning: there is no place for the floating bar that is off everything Latchkey looks at and clicks. It now covers part of it; clicks under it will not be made. A larger game window gives more room.";
             AddActivity(warning);
             log.Line(warning);
         }
@@ -525,7 +521,6 @@ internal sealed class MainForm : Form
         switch (id)
         {
             case "stop":
-            case "close":
             case "abandon":
                 StopEverything();
                 break;
@@ -542,7 +537,7 @@ internal sealed class MainForm : Form
 
     // ---- stopping ------------------------------------------------------------
 
-    /// <summary>The one stop for everything: running, setup, check view and alarm.</summary>
+    /// <summary>The one stop for everything: running, setup and alarm.</summary>
     private void StopEverything()
     {
         if (alarm.IsOn)
@@ -553,16 +548,13 @@ internal sealed class MainForm : Form
         switch (mode)
         {
             case Mode.Running:
-                game.Halt();          // stops a mouse movement or typing in progress
+                game.Halt();          // stops a mouse movement in progress
                 runStop?.Cancel();    // the runner ends itself; RunEnded follows
                 statusHead.Text = "Stopping...";
                 break;
             case Mode.Setup:
                 EndSetup();
                 AddActivity("Setup abandoned. Nothing was saved.");
-                break;
-            case Mode.Check:
-                EndCheck();
                 break;
         }
         UpdateControls();
@@ -642,86 +634,17 @@ internal sealed class MainForm : Form
         UpdateControls();
         BringForward();
         AddActivity("Setup finished and saved.");
-        Tell("Setup is finished and saved.\n\nBefore the first run, open the check view: it clicks nothing and shows what Latchkey believes it is looking at. " +
-             "Walk through the game's screens by hand (character list, each creation page, the \"unavailable\" message) and confirm that each one is recognised.");
+        Tell("Setup is finished and saved.\n\n" +
+             "To run: leave the game on its character list and press Start. Latchkey then makes the same clicks you just made, at the same places, over and over, " +
+             "until the character list shows a new character.\n\n" +
+             "Watch the first attempt. If a click lands in the wrong place, stop with " + StopShortcut + " and redo setup. " +
+             "Do not resize the game window: the clicks only fit the size it has now.");
     }
 
     private void EndSetup()
     {
         teaching?.Dispose();
         teaching = null;
-        CloseBar();
-        mode = Mode.Idle;
-    }
-
-    // ---- check view ----------------------------------------------------------
-
-    private void StartCheck()
-    {
-        if (mode != Mode.Idle || !setup.IsComplete || !HaveGame()) return;
-        alarm.Stop();
-        mode = Mode.Check;
-        game.SetLayout(setup);
-        OpenBar(buttonsBeside: true);
-        ShowSight(null);
-        lastGameWindow = game.Handle;
-        GetOutOfTheWay(always: false);
-        checkStop = new CancellationTokenSource();
-        CancellationToken token = checkStop.Token;
-        SavedSetup looking = setup;
-        new Thread(() =>
-        {
-            // looks and reports; clicks nothing, presses nothing, moves no window
-            int unseen = 0;
-            while (!token.IsCancellationRequested)
-            {
-                Frame? picture = game.Capture();
-                Sight? sight = picture == null ? null : Eyes.Look(looking, picture);
-                if (picture == null && ++unseen % 5 == 0) game.Attach(); // the game may have been closed and opened again
-                Post(() => { if (!token.IsCancellationRequested) ShowSight(sight); });
-                token.WaitHandle.WaitOne(CheckEveryMs);
-            }
-        }) { IsBackground = true, Name = "Latchkey check view" }.Start();
-        FollowGame();
-        UpdateControls();
-    }
-
-    private void ShowSight(Sight? sight)
-    {
-        if (bar == null || mode != Mode.Check) return;
-        var close = new[] { new BarButton("close", $"Close ({StopShortcut})", true) };
-        const string hint = "";
-        if (sight == null)
-        {
-            bar.SetContent("Check view: the game is not in front", "Click on the game window. Latchkey only looks while the game is in front and not minimised. Nothing is clicked in this view.", hint, close);
-            return;
-        }
-        string title = sight.Screen switch
-        {
-            ScreenKind.Black => "Black picture - the game cannot be seen in this display mode",
-            ScreenKind.CharacterList => "Character list",
-            ScreenKind.Creation => $"Creation page {sight.Page}",
-            ScreenKind.MessageUnavailable => "Message box: the \"unavailable\" message",
-            ScreenKind.MessageOther => "Message box: a different message",
-            _ => "Unknown screen - nothing recorded is showing",
-        };
-        var facts = new List<string>();
-        if (sight.Screen == ScreenKind.Black) facts.Add("Switch the game to windowed or borderless mode.");
-        if (sight.ChoiceVisible)
-            facts.Add(string.Create(CultureInfo.InvariantCulture, $"Your race: {(sight.ChoiceSelected ? "SELECTED" : "not selected")} (ratio {sight.ChoiceRatio:F2})"));
-        if (sight.ClassVisible)
-            facts.Add(string.Create(CultureInfo.InvariantCulture, $"Your class: {(sight.ClassSelected ? "SELECTED" : "not selected")} (ratio {sight.ClassRatio:F2})"));
-        if (sight.Screen is ScreenKind.MessageUnavailable or ScreenKind.MessageOther)
-            facts.Add(string.Create(CultureInfo.InvariantCulture, $"message text likeness {sight.MessageLikeness:F2}"));
-        string scores = string.Join("   ", sight.Scores.Select(s => string.Create(CultureInfo.InvariantCulture, $"{s.Label} {s.Score:F2}{(s.Visible ? " (seen)" : "")}")));
-        string body = facts.Count > 0 ? string.Join(".  ", facts) + "\n" + scores : scores;
-        bar.SetContent("Check view: " + title, body, hint, close);
-    }
-
-    private void EndCheck()
-    {
-        checkStop?.Cancel();
-        checkStop = null;
         CloseBar();
         mode = Mode.Idle;
     }
@@ -762,6 +685,7 @@ internal sealed class MainForm : Form
         var runner = new Runner(game, running, clock, new Random());
         runner.Activity += line => Post(() => AddActivity(line));
         runner.Status += (headline, detail) => Post(() => { if (mode == Mode.Running) SetStatus(headline, detail); });
+        runner.Attention += _ => Post(() => { if (mode == Mode.Running) CallForAttention(); });
         runner.Detail += log.Line;
         runner.Picture += (picture, reason) =>
         {
@@ -797,6 +721,19 @@ internal sealed class MainForm : Form
         bar?.SetContent("Latchkey: " + statusHead.Text, statusDetail.Text, "", new[] { new BarButton("stop", $"Stop ({StopShortcut})", true) });
     }
 
+    /// <summary>
+    /// The run is waiting for the person: a sound and a flashing taskbar
+    /// button. The game is left in front (taking that away would itself
+    /// interrupt the run), and the loud alarm stays reserved for a created
+    /// character.
+    /// </summary>
+    private void CallForAttention()
+    {
+        SystemSounds.Exclamation.Play();
+        var flash = new Native.FLASHWINFO { cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<Native.FLASHWINFO>(), hwnd = Handle, dwFlags = Native.FLASHW_ALL | Native.FLASHW_TIMERNOFG };
+        Native.FlashWindowEx(ref flash);
+    }
+
     private void RunEnded(RunResult result, Runner runner)
     {
         if (mode != Mode.Running) return;
@@ -804,8 +741,8 @@ internal sealed class MainForm : Form
         runStop?.Dispose();
         runStop = null;
         CloseBar();
-        string counts = $"Attempts {runner.Attempts}, submitted {runner.Submits}, \"unavailable\" answers {runner.UnavailableMessages}, other messages {runner.OtherMessages}, " +
-                        $"nothing new {runner.SilentFailures}, no reaction {runner.NoReactions}, abandoned {runner.Abandoned}, interruptions {runner.Interruptions}.";
+        string counts = $"Attempts {runner.Attempts}: Finish clicked {runner.Finishes} times, the game's message seen {runner.Messages} times, " +
+                        $"creation did not open {runner.NoOpens}, stopped before Finish {runner.BrokenOff}, waited for you {runner.Stuck}, interruptions {runner.Interruptions}.";
         log.Line($"==== run ended: {result.Outcome}: {result.Reason} {counts} ====");
         AddActivity(counts);
         string reason = result.Reason;
@@ -819,7 +756,7 @@ internal sealed class MainForm : Form
             _ => "Gave up.",
         };
         statusDetail.Text = reason;
-        game.ClearHalt(); // so that setup and the check view can use the window again
+        game.ClearHalt(); // so that setup can use the window again
         UpdateGameLabel();
         if (closing)
         {

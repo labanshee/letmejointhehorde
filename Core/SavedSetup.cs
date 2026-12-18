@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -8,80 +9,38 @@ public enum Speed { Slow, Normal, Fast }
 /// <summary>The person's own choices, stored with the setup.</summary>
 public sealed class Settings
 {
+    /// <summary>How long to wait between attempts.</summary>
     public Speed Speed { get; set; } = Speed.Normal;
-    /// <summary>Wait until mouse and keyboard have been left alone for a few seconds before each attempt.</summary>
-    public bool WaitForIdle { get; set; }
 }
 
-/// <summary>What one recorded click was for.</summary>
-public static class Role
+/// <summary>A place the tool clicks, as fractions (0..1) of the width and height of the game's picture.</summary>
+public sealed class Spot
 {
-    public const string Open = "open";       // on the character list: opens creation
-    public const string Extra = "extra";     // any other click on the way
-    public const string Choice = "choice";     // selects the race the person wants (the thing the game refuses)
-    public const string Class = "class";       // selects the class the person wants
-    public const string Customize = "customize"; // the Customize button that leads on to the page with the name
-    public const string Randomize = "randomize"; // the game's button that fills in a random name
-    public const string Submit = "submit";   // creates the character
-    public const string Ok = "ok";           // closes the message box
-    public const string Back = "back";       // leads back towards the character list
+    public double X { get; set; }
+    public double Y { get; set; }
+
+    public Spot() { }
+    public Spot(double x, double y) { X = x; Y = y; }
+
+    internal bool Sound => X is >= 0 and <= 1 && Y is >= 0 and <= 1;
+    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{X:F3},{Y:F3}");
 }
 
 /// <summary>
-/// One thing on screen the person clicked during setup: where it was and what
-/// it looked like. Positions are in grid cells (the window is always
-/// Tuning.Grid cells tall) measured from the left edge at setup time.
+/// What one small piece of the game's picture looked like. Position and size
+/// are in grid cells (the picture is always Tuning.Grid cells tall); X and Y
+/// are its centre.
 /// </summary>
-public sealed class Mark
-{
-    private string patch = "", selected = "", mask = "";
-    private byte[]? patchBytes, selectedBytes, maskBytes;
-
-    public string Role { get; set; } = "";
-    /// <summary>Name used in instructions and logs, e.g. "name box".</summary>
-    public string Label { get; set; } = "";
-    /// <summary>Creation page this was clicked on (1, 2, ...); 0 for things not on a creation page.</summary>
-    public int Page { get; set; }
-    public double X { get; set; }
-    public double Y { get; set; }
-    public int PatchW { get; set; }
-    public int PatchH { get; set; }
-    /// <summary>The look around the click without mouse-over glow (for the race and the class: unselected), R,G,B, base64.</summary>
-    public string Patch { get => patch; set { patch = value ?? ""; patchBytes = null; } }
-    /// <summary>Race and class only: the same patch with it selected.</summary>
-    public string Selected { get => selected; set { selected = value ?? ""; selectedBytes = null; } }
-    /// <summary>Race and class only: one byte per patch pixel, non-zero where the two looks differ.</summary>
-    public string Mask { get => mask; set { mask = value ?? ""; maskBytes = null; } }
-
-    /// <summary>The race and the class are things that get selected: they have two looks, and the tool checks which one is showing.</summary>
-    internal bool TwoLooks => Role is Latchkey.Role.Choice or Latchkey.Role.Class;
-    /// <summary>What to call it in messages and logs.</summary>
-    internal string Kind => Role == Latchkey.Role.Class ? "class" : "race";
-
-    internal byte[] PatchBytes => patchBytes ??= Convert.FromBase64String(patch);
-    internal byte[] SelectedBytes => selectedBytes ??= Convert.FromBase64String(selected);
-    internal byte[] MaskBytes => maskBytes ??= Convert.FromBase64String(mask);
-
-    internal bool Sound => PatchW > 0 && PatchH > 0 && SafeLength(() => PatchBytes) == PatchW * PatchH * 3;
-    internal bool ChoiceSound => Sound && SafeLength(() => SelectedBytes) == PatchW * PatchH * 3 && SafeLength(() => MaskBytes) == PatchW * PatchH;
-
-    private static int SafeLength(Func<byte[]> get)
-    {
-        try { return get().Length; } catch (FormatException) { return -1; }
-    }
-}
-
-/// <summary>A remembered rectangle of the picture, in grid cells.</summary>
-public sealed class Area
+public sealed class Look
 {
     private string pixels = "";
     private byte[]? bytes;
 
-    /// <summary>Left and top. For the list area: from the window's left/top at setup. For the message area: relative to the centre of the OK button.</summary>
-    public double X { get; set; }
-    public double Y { get; set; }
+    public int X { get; set; }
+    public int Y { get; set; }
     public int W { get; set; }
     public int H { get; set; }
+    /// <summary>R,G,B bytes, row by row, base64.</summary>
     public string Pixels { get => pixels; set { pixels = value ?? ""; bytes = null; } }
 
     internal byte[] Bytes => bytes ??= Convert.FromBase64String(pixels);
@@ -94,79 +53,110 @@ public sealed class Area
     }
 }
 
+/// <summary>A rectangle of the game's picture, in grid cells: left, top, width, height.</summary>
+public sealed class Area
+{
+    public int X { get; set; }
+    public int Y { get; set; }
+    public int W { get; set; }
+    public int H { get; set; }
+
+    internal bool Sound => X >= 0 && Y >= 0 && W > 0 && H > 0;
+}
+
 /// <summary>
-/// Everything learned in setup plus the person's settings. Nothing in here
-/// depends on the window size of any later run; the runner never changes it.
+/// Everything learned in setup plus the person's settings: where to click,
+/// what the button that opens character creation looks like, and where the
+/// characters are listed. The runner never changes it.
 /// </summary>
 public sealed class SavedSetup
 {
-    public int Version { get; set; } = 1;
-    /// <summary>Width of the window at setup, in grid cells (its height is always Tuning.Grid).</summary>
-    public double SetupWidth { get; set; }
-    /// <summary>The clicks that make one attempt, in order: open, race (choice), class, customize, randomize, submit, with any extra clicks in between.</summary>
-    public List<Mark> Steps { get; set; } = new();
-    /// <summary>The OK button of the message box.</summary>
-    public Mark? Ok { get; set; }
-    /// <summary>What the "unavailable" message looked like.</summary>
-    public Area? Message { get; set; }
-    /// <summary>Buttons the person clicked to get back to the list. Empty = Escape is used.</summary>
-    public List<Mark> Back { get; set; } = new();
+    public const int CurrentVersion = 2;
+
+    public int Version { get; set; } = CurrentVersion;
+    /// <summary>Size of the game's picture during setup, in pixels. The clicks only fit a picture of this size.</summary>
+    public int PictureWidth { get; set; }
+    public int PictureHeight { get; set; }
+
+    /// <summary>On the character list: the button that opens character creation.</summary>
+    public Spot? Create { get; set; }
+    public Spot? Race { get; set; }
+    public Spot? Class { get; set; }
+    /// <summary>The button that leads on to the page with the name.</summary>
+    public Spot? Customize { get; set; }
+    /// <summary>The game's own button that fills in a random name.</summary>
+    public Spot? RandomName { get; set; }
+    /// <summary>The button that creates the character.</summary>
+    public Spot? Finish { get; set; }
+    /// <summary>The button that closes the game's message.</summary>
+    public Spot? Okay { get; set; }
+    /// <summary>The clicks that lead back to the character list, in order (usually two).</summary>
+    public List<Spot> Back { get; set; } = new();
+
+    /// <summary>What the create-character button looks like on the character list while the mouse is somewhere else.</summary>
+    public Look? CreateLook { get; set; }
     /// <summary>Where the characters are listed.</summary>
     public Area? List { get; set; }
-    /// <summary>The race button was still on screen on the page with the submit button.</summary>
-    public bool ChoiceOnSubmitPage { get; set; }
-    /// <summary>The class button was still on screen on the page with the submit button.</summary>
-    public bool ClassOnSubmitPage { get; set; }
+
     public Settings Settings { get; set; } = new();
 
     [JsonIgnore]
     public bool IsComplete => Problem() == null;
 
+    /// <summary>True if this was saved by an earlier version of the program, whose setups cannot be used any more.</summary>
+    [JsonIgnore]
+    public bool FromOlderVersion => Version != CurrentVersion;
+
     /// <summary>Why this setup cannot be used, or null if it can.</summary>
     public string? Problem()
     {
-        if (SetupWidth <= 0) return "The setup has no window size.";
-        if (Steps.Count == 0 || Steps[0].Role != Role.Open) return "The button that opens character creation was not recorded.";
-        int choice = Steps.FindIndex(m => m.Role == Role.Choice);
-        int randomize = Steps.FindIndex(m => m.Role == Role.Randomize);
-        int submit = Steps.FindIndex(m => m.Role == Role.Submit);
-        if (choice < 0) return "The button for the race you want was not recorded.";
-        // also what a setup from before names stopped being typed runs into: it has a name box instead
-        if (randomize < 0) return "The game's Randomize button for the name was not recorded.";
-        if (submit < 0) return "The button that creates the character was not recorded.";
-        if (!(choice < randomize && randomize < submit && submit == Steps.Count - 1)) return "The recorded clicks are in an order that cannot be replayed.";
-        if (Steps.Count(m => m.Role == Role.Choice) != 1 || Steps.Count(m => m.Role == Role.Randomize) != 1 || Steps.Count(m => m.Role == Role.Submit) != 1)
-            return "The race, Randomize or submit button was recorded more than once.";
-        // the class and the Customize button come between the race and Randomize (a setup made before they were steps of their own has neither)
-        foreach (string between in new[] { Role.Class, Role.Customize })
+        if (FromOlderVersion) return "The saved setup was made with an earlier version of Latchkey and cannot be used any more. Run setup again; it takes about a minute.";
+        if (PictureWidth <= 0 || PictureHeight <= 0) return "The setup has no window size.";
+        foreach ((string name, Spot? at) in Named())
         {
-            if (Steps.Count(m => m.Role == between) > 1) return "The class or Customize button was recorded more than once.";
-            int at = Steps.FindIndex(m => m.Role == between);
-            if (at >= 0 && !(choice < at && at < randomize)) return "The recorded clicks are in an order that cannot be replayed.";
+            if (at == null) return $"The click on {name} was not recorded.";
+            if (!at.Sound) return $"The recorded click on {name} is damaged.";
         }
-        foreach (Mark m in Steps)
-            if (m.TwoLooks ? !m.ChoiceSound : !m.Sound) return $"The picture of the {m.Label} is missing or damaged.";
-        if (Ok == null || !Ok.Sound) return "The OK button of the message box was not recorded.";
-        if (Message == null || !Message.Sound) return "The \"unavailable\" message was not recorded.";
+        if (Back == null || Back.Count == 0) return "The Back button was not recorded.";
+        if (Back.Any(b => b == null || !b.Sound)) return "A recorded Back click is damaged.";
+        if (CreateLook == null || !CreateLook.Sound) return "The picture of the button that opens character creation is missing or damaged.";
         if (List == null || !List.Sound) return "The character list area was not recorded.";
-        foreach (Mark m in Back)
-            if (!m.Sound) return $"The picture of the {m.Label} is missing or damaged.";
         if (Settings == null) return "The settings are missing.";
         return null;
     }
 
-    internal Mark Open => Steps[0];
-    internal Mark ChoiceMark => Steps.First(m => m.Role == Role.Choice);
-    internal Mark? ClassMark => Steps.FirstOrDefault(m => m.Role == Role.Class);
-    /// <summary>Whether setup saw this race or class button on the page with the submit button.</summary>
-    internal bool OnSubmitPage(Mark pick) => pick.Role == Role.Class ? ClassOnSubmitPage : ChoiceOnSubmitPage;
-
-    /// <summary>Every recorded element: the attempt's steps, then OK, then the back buttons.</summary>
-    internal IEnumerable<Mark> AllMarks()
+    /// <summary>
+    /// Why a picture of the given size does not fit this setup, or null if it
+    /// does. The recorded clicks are positions in a picture of one particular
+    /// size; in a window of another size or shape the game lays its buttons
+    /// out differently.
+    /// </summary>
+    public string? SizeProblem(int width, int height)
     {
-        foreach (Mark m in Steps) yield return m;
-        if (Ok != null) yield return Ok;
-        foreach (Mark m in Back) yield return m;
+        if (Math.Abs(width - PictureWidth) <= SizeSlack && Math.Abs(height - PictureHeight) <= SizeSlack) return null;
+        return $"The game's picture is now {width} x {height} pixels, but setup was done at {PictureWidth} x {PictureHeight}. Put the game back to that size, or stop and run setup again.";
+    }
+
+    /// <summary>Pixels by which the picture may differ from its size at setup (window borders can differ by one or two).</summary>
+    public const int SizeSlack = 2;
+
+    private IEnumerable<(string Name, Spot? At)> Named()
+    {
+        yield return ("the button that opens character creation", Create);
+        yield return ("your race", Race);
+        yield return ("your class", Class);
+        yield return ("the Customize button", Customize);
+        yield return ("the random-name button", RandomName);
+        yield return ("the Finish button", Finish);
+        yield return ("the Okay button", Okay);
+    }
+
+    /// <summary>Every place the tool clicks. Only for a complete setup.</summary>
+    internal IEnumerable<Spot> Clicks()
+    {
+        foreach ((_, Spot? at) in Named())
+            if (at != null) yield return at;
+        foreach (Spot b in Back) yield return b;
     }
 
     private static readonly JsonSerializerOptions Json = new()
@@ -177,8 +167,13 @@ public sealed class SavedSetup
 
     public string ToJson() => JsonSerializer.Serialize(this, Json);
 
-    public static SavedSetup FromJson(string json) =>
-        JsonSerializer.Deserialize<SavedSetup>(json, Json) ?? throw new InvalidDataException("The setup file is empty.");
+    public static SavedSetup FromJson(string json)
+    {
+        SavedSetup read = JsonSerializer.Deserialize<SavedSetup>(json, Json) ?? throw new InvalidDataException("The setup file is empty.");
+        read.Back ??= new List<Spot>();
+        read.Settings ??= new Settings();
+        return read;
+    }
 
     /// <summary>Writes the setup to a file (replacing it).</summary>
     public void Save(string path)
@@ -188,12 +183,29 @@ public sealed class SavedSetup
         File.Move(temp, path, true);
     }
 
-    /// <summary>Reads a setup from a file. Throws if the file is missing or not a setup; check IsComplete afterwards.</summary>
+    /// <summary>
+    /// Reads a setup from a file. A file written by an earlier version comes
+    /// back as an unusable setup that keeps only the person's speed setting
+    /// (see FromOlderVersion). Throws if the file is missing or not a setup.
+    /// </summary>
     public static SavedSetup Load(string path)
     {
+        string json = File.ReadAllText(path);
         try
         {
-            return FromJson(File.ReadAllText(path));
+            // look at the version first: an earlier version's file has the same field names with other meanings
+            int version = 0;
+            Speed speed = Speed.Normal;
+            using (JsonDocument doc = JsonDocument.Parse(json))
+            {
+                if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new InvalidDataException("The setup file cannot be read: it is not a setup.");
+                if (doc.RootElement.TryGetProperty(nameof(Version), out JsonElement v) && v.ValueKind == JsonValueKind.Number) v.TryGetInt32(out version);
+                if (doc.RootElement.TryGetProperty(nameof(Settings), out JsonElement s) && s.ValueKind == JsonValueKind.Object
+                    && s.TryGetProperty(nameof(Latchkey.Settings.Speed), out JsonElement sp) && sp.ValueKind == JsonValueKind.String
+                    && Enum.TryParse(sp.GetString(), out Speed parsed) && Enum.IsDefined(parsed)) speed = parsed;
+            }
+            if (version != CurrentVersion) return new SavedSetup { Version = version, Settings = new Settings { Speed = speed } };
+            return FromJson(json);
         }
         catch (JsonException e)
         {

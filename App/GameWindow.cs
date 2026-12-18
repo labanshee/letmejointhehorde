@@ -67,13 +67,13 @@ internal static class WindowList
 
 /// <summary>
 /// The real game window: looks at it by copying its picture area from the
-/// screen, and acts on it with the real mouse and keyboard. It never opens the
-/// game's process; the game is known only by its program name and its window.
-/// Until a game has been chosen it does nothing at all.
+/// screen, and acts on it with the real mouse. It presses no keys. It never
+/// opens the game's process; the game is known only by its program name and
+/// its window. Until a game has been chosen it does nothing at all.
 /// </summary>
 internal sealed class GameWindow : IGameSurface
 {
-    // ---- numbers chosen for this class (all untested against a real game) ----
+    // ---- numbers chosen for this class ---------------------------------------
     /// <summary>Smallest picture area the tool will work with. The height is the core's grid: below it there is less than one pixel per grid cell.</summary>
     public const int MinWidth = 640, MinHeight = Tuning.Grid;
     /// <summary>How long to wait for Windows to put the game in front, and how often to look.</summary>
@@ -82,14 +82,11 @@ internal sealed class GameWindow : IGameSurface
     private const int ArriveTolerance = 4;
     /// <summary>Pauses around a click, in ms (a random value in each range).</summary>
     private const int SettleMinMs = 40, SettleMaxMs = 90, HoldMinMs = 45, HoldMaxMs = 95, AfterClickMinMs = 70, AfterClickMaxMs = 140;
-    /// <summary>How long a key is held, in ms.</summary>
-    private const int KeyHoldMinMs = 25, KeyHoldMaxMs = 55;
     /// <summary>The resting mouse is put within this many pixels of the same spot.</summary>
     private const int RestJitter = 3;
 
     private readonly IClock clock;
     private readonly Random random = new();
-    private readonly IdleTracker idle = new();
     private readonly object gate = new();
 
     private IntPtr window;
@@ -123,7 +120,7 @@ internal sealed class GameWindow : IGameSurface
         }
     }
 
-    /// <summary>The saved setup whose read areas the resting mouse must keep off (null = none).</summary>
+    /// <summary>The saved setup whose watched and clicked places the resting mouse must keep off (null = none).</summary>
     public void SetLayout(SavedSetup? setup)
     {
         lock (gate) { layout = setup; restKnown = false; }
@@ -241,15 +238,14 @@ internal sealed class GameWindow : IGameSurface
         if (refused)
         {
             // Best effort only. When the game runs with administrator rights and
-            // Latchkey does not, Windows throws the tool's mouse and keyboard input
-            // away - and does not reliably say so: SendInput may still report
-            // success. What is noticed here is (a) SendInput reporting that it
-            // inserted nothing, and (b) the mouse not moving at all when told to.
-            // Blocked key presses alone cannot be noticed. The warning is given
-            // once and then cleared so that the next attempt can show whether it
-            // still happens.
+            // Latchkey does not, Windows throws the tool's mouse input away - and
+            // does not reliably say so: SendInput may still report success. What
+            // is noticed here is (a) SendInput reporting that it inserted nothing,
+            // and (b) the mouse not moving at all when told to. The warning is
+            // given once and then cleared so that the next attempt can show
+            // whether it still happens.
             refused = false;
-            why = "Windows did not accept Latchkey's mouse or keyboard input. This happens when the game runs with administrator rights and Latchkey does not: close Latchkey and start it with \"Run as administrator\".";
+            why = "Windows did not accept Latchkey's mouse input. This happens when the game runs with administrator rights and Latchkey does not: close Latchkey and start it with \"Run as administrator\".";
             return false;
         }
         return true;
@@ -277,20 +273,22 @@ internal sealed class GameWindow : IGameSurface
         }
     }
 
-    public void Click(double fx, double fy)
+    public bool Click(double fx, double fy, Func<bool>? stillRight = null)
     {
         IntPtr w = Handle;
-        if (halted || !IsFront(w)) return;
+        if (halted || !IsFront(w)) return false;
         Rectangle client = Native.ClientOnScreen(w);
-        if (client.Width <= 0 || client.Height <= 0) return;
+        if (client.Width <= 0 || client.Height <= 0) return false;
         Point target = Geometry.FromFractions(client, fx, fy);
+        // another window lying on that spot (the tool's own bar, a notification) would take the click
+        if (!IsAt(target)) return false;
         Point start = Native.CursorPosition();
 
-        if (!Travel(target, w)) return;
+        if (!Travel(target, w)) return false;
         Thread.Sleep(random.Next(SettleMinMs, SettleMaxMs + 1));
 
-        // last look before pressing: still in front, not stopped, and the mouse really is on the target
-        if (halted || !IsFront(w)) return;
+        // last look before pressing: still in front, not stopped, nothing on top, and the mouse really is on the target
+        if (halted || !IsFront(w) || !IsAt(target)) return false;
         Point now = Native.CursorPosition();
         if (Far(now, target, ArriveTolerance))
         {
@@ -298,8 +296,15 @@ internal sealed class GameWindow : IGameSurface
             // movement. Either way nothing is pressed. If the mouse did not move at
             // all it was Windows.
             if (Far(start, target, 2 * ArriveTolerance) && !Far(now, start, 1)) NoteRefused();
-            return;
+            return false;
         }
+        // the caller's own last look at the game, now that the mouse is there
+        if (stillRight != null && !stillRight())
+        {
+            MoveAway(client, w);
+            return false;
+        }
+        if (halted || !IsFront(w) || Far(Native.CursorPosition(), target, ArriveTolerance)) return false;
 
         // down and up always go together: nothing is checked between them
         bool down = Send(Mouse(Native.MOUSEEVENTF_LEFTDOWN));
@@ -309,28 +314,28 @@ internal sealed class GameWindow : IGameSurface
 
         // move away so the clicked button is not left with the mouse over it
         Thread.Sleep(random.Next(AfterClickMinMs, AfterClickMaxMs + 1));
+        MoveAway(client, w);
+        return down && up;
+    }
+
+    public void Park()
+    {
+        IntPtr w = Handle;
+        if (halted || !IsFront(w)) return;
+        Rectangle client = Native.ClientOnScreen(w);
+        if (client.Width <= 0 || client.Height <= 0) return;
+        if (!Far(Native.CursorPosition(), RestPoint(client), RestJitter)) return; // already resting
+        MoveAway(client, w);
+    }
+
+    /// <summary>Moves the mouse to its resting place on the game's picture.</summary>
+    private void MoveAway(Rectangle client, IntPtr w)
+    {
         if (halted || !IsFront(w)) return;
         Point away = RestPoint(client);
         away.Offset(random.Next(-RestJitter, RestJitter + 1), random.Next(-RestJitter, RestJitter + 1));
         Travel(away, w);
     }
-
-    public void Key(int virtualKey)
-    {
-        if (halted || !IsFront(Handle)) return;
-        // Both the key's name and its position on the keyboard (scan code) are
-        // sent, so games that read either see it. Delete and the other keys of
-        // the middle block need the "extended" mark, or a game reading
-        // positions takes them for keys on the number pad.
-        ushort scan = (ushort)Native.MapVirtualKeyW((uint)virtualKey, 0);
-        uint extended = virtualKey is 0x2E or 0x2D or 0x24 or 0x23 or 0x21 or 0x22 or 0x25 or 0x26 or 0x27 or 0x28 ? Native.KEYEVENTF_EXTENDEDKEY : 0;
-        bool down = Send(Keyboard((ushort)virtualKey, scan, extended));
-        Thread.Sleep(random.Next(KeyHoldMinMs, KeyHoldMaxMs + 1));
-        bool up = Send(Keyboard((ushort)virtualKey, scan, extended | Native.KEYEVENTF_KEYUP));
-        if (!down || !up) NoteRefused();
-    }
-
-    public int IdleMs => idle.IdleMs((uint)Environment.TickCount, Native.LastInputTick());
 
     // ---- input --------------------------------------------------------------
 
@@ -342,24 +347,12 @@ internal sealed class GameWindow : IGameSurface
 
     private static bool Far(Point a, Point b, int by) => Math.Abs(a.X - b.X) > by || Math.Abs(a.Y - b.Y) > by;
 
-    private bool Send(Native.INPUT input)
-    {
-        idle.BeforeOwnInput(Native.LastInputTick());
-        uint sent = Native.SendInput(1, new[] { input }, Marshal.SizeOf<Native.INPUT>());
-        idle.AfterOwnInput((uint)Environment.TickCount);
-        return sent == 1;
-    }
+    private static bool Send(Native.INPUT input) => Native.SendInput(1, new[] { input }, Marshal.SizeOf<Native.INPUT>()) == 1;
 
     private static Native.INPUT Mouse(uint flags, int dx = 0, int dy = 0) => new()
     {
         type = 0,
         u = new Native.InputUnion { mi = new Native.MOUSEINPUT { dx = dx, dy = dy, dwFlags = flags } },
-    };
-
-    private static Native.INPUT Keyboard(ushort virtualKey, ushort scan, uint flags) => new()
-    {
-        type = 1,
-        u = new Native.InputUnion { ki = new Native.KEYBDINPUT { wVk = virtualKey, wScan = scan, dwFlags = flags } },
     };
 
     /// <summary>Moves the mouse to a screen pixel along a hand-like path. False if it was stopped or Windows refused.</summary>
@@ -383,7 +376,7 @@ internal sealed class GameWindow : IGameSurface
         return true;
     }
 
-    /// <summary>Where the mouse rests after a click, for the current place of the game's picture.</summary>
+    /// <summary>Where the mouse rests after a click, for the current place of the game's picture: off everything the tool looks at and clicks.</summary>
     private Point RestPoint(Rectangle client)
     {
         lock (gate)
@@ -391,7 +384,7 @@ internal sealed class GameWindow : IGameSurface
             if (restKnown && restFor == client) return rest;
             var avoid = new List<Rectangle>();
             if (layout != null && layout.IsComplete)
-                avoid.AddRange(Eyes.ReadAreas(layout, client).Select(a => a.Rect));
+                avoid.AddRange(Eyes.Watched(layout, client).Select(a => a.Rect));
             if (bar.Width > 0 && bar.Height > 0) avoid.Add(bar);
             rest = Placement.RestPoint(client, avoid);
             restFor = client;
