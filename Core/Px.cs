@@ -132,17 +132,8 @@ public static class Tuning
     public const int BeforeClickMs = 150;
     public const int AfterClickMs = 250;
     public const int ChoiceConfirmMs = 2500;
-    public const int KeyGapMs = 15;
-    /// <summary>
-    /// Emptying a text box: Backspace and Delete are each pressed this many
-    /// times. It is the longest text the box can hold (a name is at most 12
-    /// letters), so 12 Backspaces remove everything left of the text cursor
-    /// and 12 Deletes everything right of it, wherever the click put the
-    /// cursor. (Before: End, then a fixed 16 Backspaces - which relied on End
-    /// working in the game and on a guessed count.)
-    /// </summary>
-    public const int ClearEachWay = NameGenerator.MaxLength;
-    public const int AfterTypeMs = 200;
+    /// <summary>Extra wait after clicking the game's Randomize button, so the name it makes up is in place before the next step.</summary>
+    public const int AfterRandomizeMs = 600;
     public const int NoReactionMs = 8000;
     public const int ListSettleMs = 600;
     public const int ListSecondLookMs = 2000;

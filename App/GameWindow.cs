@@ -82,13 +82,10 @@ internal sealed class GameWindow : IGameSurface
     private const int ArriveTolerance = 4;
     /// <summary>Pauses around a click, in ms (a random value in each range).</summary>
     private const int SettleMinMs = 40, SettleMaxMs = 90, HoldMinMs = 45, HoldMaxMs = 95, AfterClickMinMs = 70, AfterClickMaxMs = 140;
-    /// <summary>How long a key is held, and the pause between two letters, in ms.</summary>
-    private const int KeyHoldMinMs = 25, KeyHoldMaxMs = 55, LetterGapMinMs = 35, LetterGapMaxMs = 90, ShiftGapMs = 15;
+    /// <summary>How long a key is held, in ms.</summary>
+    private const int KeyHoldMinMs = 25, KeyHoldMaxMs = 55;
     /// <summary>The resting mouse is put within this many pixels of the same spot.</summary>
     private const int RestJitter = 3;
-
-    private const int VkShift = 0x10, VkCapsLock = 0x14;
-    private const ushort ScanLeftShift = 0x2A;
 
     private readonly IClock clock;
     private readonly Random random = new();
@@ -101,7 +98,7 @@ internal sealed class GameWindow : IGameSurface
     private Rectangle bar, restFor;
     private Point rest;
     private bool restKnown;
-    private volatile bool halted, refused, everRefused, typeAsCharacters;
+    private volatile bool halted, refused, everRefused;
 
     public GameWindow(IClock clock) => this.clock = clock;
 
@@ -125,8 +122,6 @@ internal sealed class GameWindow : IGameSurface
             restKnown = false;
         }
     }
-
-    public void TypeAsCharacters(bool on) => typeAsCharacters = on;
 
     /// <summary>The saved setup whose read areas the resting mouse must keep off (null = none).</summary>
     public void SetLayout(SavedSetup? setup)
@@ -335,20 +330,6 @@ internal sealed class GameWindow : IGameSurface
         if (!down || !up) NoteRefused();
     }
 
-    public void Text(string text)
-    {
-        IntPtr w = Handle;
-        if (w == IntPtr.Zero) return;
-        IntPtr keyboardLayout = Native.GetKeyboardLayout(Native.GetWindowThreadProcessId(w, out _));
-        foreach (char letter in text)
-        {
-            // before every letter: text must never spill into another window
-            if (halted || !IsFront(w)) return;
-            if (!Type(letter, keyboardLayout)) { NoteRefused(); return; }
-            Thread.Sleep(random.Next(LetterGapMinMs, LetterGapMaxMs + 1));
-        }
-    }
-
     public int IdleMs => idle.IdleMs((uint)Environment.TickCount, Native.LastInputTick());
 
     // ---- input --------------------------------------------------------------
@@ -400,45 +381,6 @@ internal sealed class GameWindow : IGameSurface
             Thread.Sleep(waitMs);
         }
         return true;
-    }
-
-    /// <summary>
-    /// Types one letter. Normally as a real key press (with Shift for a
-    /// capital), which every kind of game input sees; if the game's keyboard
-    /// layout has no key for the letter, or the person chose "as characters",
-    /// as a character packet, which is independent of layout but which some
-    /// games ignore. Once started, a letter is always finished.
-    /// </summary>
-    private bool Type(char letter, IntPtr keyboardLayout)
-    {
-        short mapped = typeAsCharacters ? (short)-1 : Native.VkKeyScanExW(letter, keyboardLayout);
-        int virtualKey = mapped & 0xFF, shiftState = (mapped >> 8) & 0xFF;
-        if (mapped == -1 || shiftState > 1)
-        {
-            bool sentDown = Send(Keyboard(0, letter, Native.KEYEVENTF_UNICODE));
-            Thread.Sleep(random.Next(KeyHoldMinMs, KeyHoldMaxMs + 1));
-            bool sentUp = Send(Keyboard(0, letter, Native.KEYEVENTF_UNICODE | Native.KEYEVENTF_KEYUP));
-            return sentDown && sentUp;
-        }
-        bool shift = shiftState == 1;
-        // with Caps Lock on, Shift has the opposite effect on letters
-        if (char.IsLetter(letter) && (Native.GetKeyState(VkCapsLock) & 1) != 0) shift = !shift;
-        ushort scan = (ushort)Native.MapVirtualKeyW((uint)virtualKey, 0);
-        bool ok = true;
-        if (shift)
-        {
-            ok &= Send(Keyboard(VkShift, ScanLeftShift, 0));
-            Thread.Sleep(ShiftGapMs);
-        }
-        ok &= Send(Keyboard((ushort)virtualKey, scan, 0));
-        Thread.Sleep(random.Next(KeyHoldMinMs, KeyHoldMaxMs + 1));
-        ok &= Send(Keyboard((ushort)virtualKey, scan, Native.KEYEVENTF_KEYUP));
-        if (shift)
-        {
-            Thread.Sleep(ShiftGapMs);
-            ok &= Send(Keyboard(VkShift, ScanLeftShift, Native.KEYEVENTF_KEYUP));
-        }
-        return ok;
     }
 
     /// <summary>Where the mouse rests after a click, for the current place of the game's picture.</summary>

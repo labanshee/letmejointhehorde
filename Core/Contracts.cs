@@ -38,9 +38,6 @@ public interface IGameSurface
     /// <summary>Presses and releases one key, given as a Windows virtual-key code.</summary>
     void Key(int virtualKey);
 
-    /// <summary>Types text into whatever has keyboard focus in the game.</summary>
-    void Text(string text);
-
     /// <summary>Milliseconds since the person last touched the mouse or keyboard.</summary>
     int IdleMs { get; }
 }

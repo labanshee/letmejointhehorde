@@ -30,7 +30,7 @@ public enum RunPhase { Starting, WaitingForGame, GoingBack, Attempting, Awaiting
 /// </summary>
 public sealed class Runner
 {
-    private const int VkEscape = 0x1B, VkEnter = 0x0D, VkBack = 0x08, VkDelete = 0x2E;
+    private const int VkEscape = 0x1B, VkEnter = 0x0D;
 
     private readonly IGameSurface game;
     private readonly SavedSetup setup;
@@ -63,8 +63,6 @@ public sealed class Runner
     public int NoReactions { get; private set; }
     /// <summary>Attempts given up before submitting (a button missing, the choice not selected).</summary>
     public int Abandoned { get; private set; }
-    /// <summary>The name typed in the latest attempt.</summary>
-    public string LastName { get; private set; } = "";
     public RunPhase Phase { get; private set; } = RunPhase.Starting;
 
     public Runner(IGameSurface game, SavedSetup setup, IClock clock, Random random)
@@ -292,7 +290,7 @@ public sealed class Runner
         switch (verdict)
         {
             case Verdict.Created:
-                return End(RunOutcome.Success, $"A new character exists (attempt {Attempts}, name typed: {LastName}).");
+                return End(RunOutcome.Success, $"A new character exists (attempt {Attempts}). Its name is the one the game's Randomize button picked.");
 
             case Verdict.Unclear:
                 return End(RunOutcome.ProbablyCreated, "After submitting, the tool could not tell what happened (an unknown screen that stayed, or a resized window). The character was probably created - please check. Nothing was pressed.");
@@ -469,11 +467,9 @@ public sealed class Runner
         Attempts++;
         submitted = false;
         Phase = RunPhase.Attempting;
-        LastName = setup.Settings.Name.Length > 0 ? setup.Settings.Name : NameGenerator.Name(random);
-        string surname = setup.Settings.Surname.Length > 0 ? setup.Settings.Surname : NameGenerator.Surname(random);
-        Show($"Attempt {Attempts}", $"Creating \"{LastName}\".");
+        Show($"Attempt {Attempts}", "Trying to create the character.");
         Activity?.Invoke($"Attempt {Attempts} starts.");
-        Log(F($"attempt {Attempts} starts with name \"{LastName}\"; sees {first.Sight.Summary}"));
+        Log(F($"attempt {Attempts} starts; sees {first.Sight.Summary}"));
 
         RememberList();
 
@@ -486,16 +482,10 @@ public sealed class Runner
                     SelectChoice(f);
                     break;
 
-                case Role.Name:
-                case Role.Surname:
+                case Role.Randomize:
+                    // the game makes up the name itself; give it a moment to put it in before the next step looks
                     Press(step, hit);
-                    EmptyBox();
-                    cancel.ThrowIfCancellationRequested();
-                    if (!game.InFront) throw new Interrupted();
-                    string text = step.Role == Role.Name ? LastName : surname;
-                    game.Text(text);
-                    Log($"emptied the {step.Label} ({Tuning.ClearEachWay} x Backspace and {Tuning.ClearEachWay} x Delete) and typed \"{text}\"");
-                    Sleep(Tuning.AfterTypeMs);
+                    Sleep(Tuning.AfterRandomizeMs);
                     break;
 
                 case Role.Submit:
@@ -538,26 +528,6 @@ public sealed class Runner
             }
             Sleep(Tuning.PollMs);
         }
-    }
-
-    /// <summary>
-    /// Empties the text box that has the keyboard. The click that gave it the
-    /// keyboard may have put the text cursor anywhere in old text, so it
-    /// deletes in both directions: Backspace takes what is left of the cursor,
-    /// Delete what is right of it. Each is pressed as often as the box can
-    /// hold letters, so nothing survives wherever the cursor was, and no key
-    /// that moves the cursor (End, Home) has to work in the game.
-    /// </summary>
-    private void EmptyBox()
-    {
-        for (int i = 0; i < Tuning.ClearEachWay; i++)
-        {
-            Sleep(Tuning.KeyGapMs);
-            Key(VkBack);
-            Sleep(Tuning.KeyGapMs);
-            Key(VkDelete);
-        }
-        Sleep(Tuning.KeyGapMs);
     }
 
     private void Press(Mark step, Hit hit)

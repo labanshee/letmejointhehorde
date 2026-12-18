@@ -55,17 +55,15 @@ internal sealed class MainForm : Form
     private CancellationTokenSource? runStop, checkStop;
 
     // ---- controls ------------------------------------------------------------
-    private readonly Label gameLabel = Wrapping(""), setupLabel = Wrapping(""), nameHint = Wrapping(""), shortcutLabel = Wrapping(""),
+    private readonly Label gameLabel = Wrapping(""), setupLabel = Wrapping(""), shortcutLabel = Wrapping(""),
         statusHead = Wrapping("Not running."), statusDetail = Wrapping("");
     private readonly ListBox windowList = new() { IntegralHeight = false, Height = 72, Dock = DockStyle.Fill, HorizontalScrollbar = true };
     private readonly Button refreshButton = Push("Refresh the list"), useButton = Push("This is the game"),
         setupButton = Push("Start setup"), checkButton = Push("Check view"),
         startButton = Push("Start"), stopButton = Push("Stop  (" + StopShortcut + ")"), folderButton = Push("Open the folder with the log and pictures"),
         alarmButton = new() { Text = "SILENCE THE ALARM", AutoSize = true, Visible = false, BackColor = Color.FromArgb(200, 30, 30), ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Padding = new Padding(16, 10, 16, 10), Margin = new Padding(3, 8, 3, 3) };
-    private readonly ComboBox speedBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 },
-        typingBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
+    private readonly ComboBox speedBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
     private readonly CheckBox idleBox = new() { Text = "Before each attempt, wait until I have left mouse and keyboard alone for a few seconds", AutoSize = true };
-    private readonly TextBox nameBox = new() { Width = 160, MaxLength = NameGenerator.MaxLength }, surnameBox = new() { Width = 160, MaxLength = NameGenerator.MaxLength };
     private readonly ListBox activity = new() { IntegralHeight = false, Dock = DockStyle.Fill, HorizontalScrollbar = true, MinimumSize = new Size(0, 110) };
 
     public MainForm(TextLog log)
@@ -90,10 +88,7 @@ internal sealed class MainForm : Form
         alarmButton.Click += (_, _) => StopEverything();
         folderButton.Click += (_, _) => OpenFolder();
         speedBox.SelectedIndexChanged += (_, _) => SettingsChanged();
-        typingBox.SelectedIndexChanged += (_, _) => SettingsChanged();
         idleBox.CheckedChanged += (_, _) => SettingsChanged();
-        nameBox.TextChanged += (_, _) => SettingsChanged();
-        surnameBox.TextChanged += (_, _) => SettingsChanged();
         follow.Tick += (_, _) => Tick();
 
         LoadEverything();
@@ -144,7 +139,6 @@ internal sealed class MainForm : Form
         };
         notice.Font = new Font(notice.Font, FontStyle.Bold);
         statusHead.Font = new Font(statusHead.Font, FontStyle.Bold);
-        nameHint.ForeColor = Color.FromArgb(170, 30, 30);
 
         speedBox.Items.AddRange(new object[]
         {
@@ -152,7 +146,6 @@ internal sealed class MainForm : Form
             $"Normal - {Tuning.NormalMinMs / 1000} to {Tuning.NormalMaxMs / 1000} seconds between attempts",
             $"Fast - {Tuning.FastMinMs / 1000} to {Tuning.FastMaxMs / 1000} seconds between attempts",
         });
-        typingBox.Items.AddRange(new object[] { "Type names with key presses (try this first)", "Type names as text characters" });
 
         var settings = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top };
         settings.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -171,11 +164,7 @@ internal sealed class MainForm : Form
         }
         Setting("Speed", speedBox);
         Wide(idleBox);
-        Setting("Fixed name", nameBox);
-        Setting("Fixed surname", surnameBox);
-        Wide(Wrapping("Leave a name empty to have a new random one typed on every attempt. The surname is only used if a surname box was recorded in setup."));
-        Wide(nameHint);
-        Setting("Typing", typingBox);
+        Wide(Wrapping("Latchkey types no name: on every attempt it clicks the game's own Randomize button, which you show it in setup."));
 
         var root = new TableLayoutPanel { ColumnCount = 1, Dock = DockStyle.Fill, Padding = new Padding(10), AutoScroll = true };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -313,7 +302,7 @@ internal sealed class MainForm : Form
         startButton.Enabled = idle;
         stopButton.Enabled = !idle || alarm.IsOn;
         refreshButton.Enabled = useButton.Enabled = windowList.Enabled = idle;
-        speedBox.Enabled = idleBox.Enabled = nameBox.Enabled = surnameBox.Enabled = typingBox.Enabled = idle;
+        speedBox.Enabled = idleBox.Enabled = idle;
         alarmButton.Visible = alarm.IsOn;
     }
 
@@ -341,21 +330,12 @@ internal sealed class MainForm : Form
             AddActivity("The saved setup could not be read and is ignored: " + e.Message);
         }
         setup.Settings ??= new Settings();
-        setup.Settings.Name ??= "";
-        setup.Settings.Surname ??= "";
-        // a stored name that is not valid would make the whole setup unusable
-        if (setup.Settings.Name.Length > 0 && !NameGenerator.IsValid(setup.Settings.Name)) setup.Settings.Name = "";
-        if (setup.Settings.Surname.Length > 0 && !NameGenerator.IsValid(setup.Settings.Surname)) setup.Settings.Surname = "";
 
         speedBox.SelectedIndex = Math.Clamp((int)setup.Settings.Speed, 0, 2);
         idleBox.Checked = setup.Settings.WaitForIdle;
-        nameBox.Text = setup.Settings.Name;
-        surnameBox.Text = setup.Settings.Surname;
-        typingBox.SelectedIndex = choice.TypeAsCharacters ? 1 : 0;
         loading = false;
 
         game.Choose(choice.ProcessName, choice.WindowTitle, IntPtr.Zero);
-        game.TypeAsCharacters(choice.TypeAsCharacters);
         game.SetLayout(setup);
         if (choice.ProcessName.Length > 0) game.Attach();
         RefreshWindowList();
@@ -391,20 +371,7 @@ internal sealed class MainForm : Form
         Settings s = setup.Settings;
         s.Speed = (Speed)Math.Clamp(speedBox.SelectedIndex, 0, 2);
         s.WaitForIdle = idleBox.Checked;
-        string name = nameBox.Text.Trim(), surname = surnameBox.Text.Trim();
-        bool nameOk = name.Length == 0 || NameGenerator.IsValid(name), surnameOk = surname.Length == 0 || NameGenerator.IsValid(surname);
-        if (nameOk) s.Name = name;
-        if (surnameOk) s.Surname = surname;
-        nameHint.Text = nameOk && surnameOk ? "" :
-            $"A fixed name or surname must be {NameGenerator.MinLength} to {NameGenerator.MaxLength} letters A-Z and nothing else. What is typed now is not saved; the last valid value stays in use.";
         SaveSetup();
-        bool characters = typingBox.SelectedIndex == 1;
-        if (characters != choice.TypeAsCharacters)
-        {
-            choice.TypeAsCharacters = characters;
-            game.TypeAsCharacters(characters);
-            SaveChoice();
-        }
     }
 
     // ---- choosing the game ---------------------------------------------------
@@ -781,7 +748,7 @@ internal sealed class MainForm : Form
         game.Attach();
         UpdateGameLabel();
         log.Roll();
-        log.Line($"==== run started; game \"{game.ProcessName}\"; typing {(choice.TypeAsCharacters ? "as characters" : "with key presses")} ====");
+        log.Line($"==== run started; game \"{game.ProcessName}\" ====");
         AddActivity("Run started.");
         OpenBar(buttonsBeside: true);
         SetStatus("Starting", "");

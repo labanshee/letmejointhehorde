@@ -11,10 +11,6 @@ public sealed class Settings
     public Speed Speed { get; set; } = Speed.Normal;
     /// <summary>Wait until mouse and keyboard have been left alone for a few seconds before each attempt.</summary>
     public bool WaitForIdle { get; set; }
-    /// <summary>Fixed character name; empty = a fresh random name each attempt.</summary>
-    public string Name { get; set; } = "";
-    /// <summary>Fixed surname; empty = a fresh random surname each attempt (only used when a surname box was recorded).</summary>
-    public string Surname { get; set; } = "";
 }
 
 /// <summary>What one recorded click was for.</summary>
@@ -23,8 +19,7 @@ public static class Role
     public const string Open = "open";       // on the character list: opens creation
     public const string Extra = "extra";     // any other click on the way
     public const string Choice = "choice";     // selects the choice (or other option) the person wants
-    public const string Name = "name";       // the name box
-    public const string Surname = "surname"; // the surname box
+    public const string Randomize = "randomize"; // the game's button that fills in a random name
     public const string Submit = "submit";   // creates the character
     public const string Ok = "ok";           // closes the message box
     public const string Back = "back";       // leads back towards the character list
@@ -101,7 +96,7 @@ public sealed class SavedSetup
     public int Version { get; set; } = 1;
     /// <summary>Width of the window at setup, in grid cells (its height is always Tuning.Grid).</summary>
     public double SetupWidth { get; set; }
-    /// <summary>The clicks that make one attempt, in order: open, ..., choice, ..., name, [surname], ..., submit.</summary>
+    /// <summary>The clicks that make one attempt, in order: open, ..., choice, ..., randomize, ..., submit.</summary>
     public List<Mark> Steps { get; set; } = new();
     /// <summary>The OK button of the message box.</summary>
     public Mark? Ok { get; set; }
@@ -124,13 +119,15 @@ public sealed class SavedSetup
         if (SetupWidth <= 0) return "The setup has no window size.";
         if (Steps.Count == 0 || Steps[0].Role != Role.Open) return "The button that opens character creation was not recorded.";
         int choice = Steps.FindIndex(m => m.Role == Role.Choice);
-        int name = Steps.FindIndex(m => m.Role == Role.Name);
+        int randomize = Steps.FindIndex(m => m.Role == Role.Randomize);
         int submit = Steps.FindIndex(m => m.Role == Role.Submit);
         if (choice < 0) return "The button for the choice (or option) you want was not recorded.";
-        if (name < 0) return "The name box was not recorded.";
+        // also what a setup from before names stopped being typed runs into: it has a name box instead
+        if (randomize < 0) return "The game's Randomize button for the name was not recorded.";
         if (submit < 0) return "The button that creates the character was not recorded.";
-        if (!(choice < name && name < submit && submit == Steps.Count - 1)) return "The recorded clicks are in an order that cannot be replayed.";
-        if (Steps.Count(m => m.Role == Role.Choice) != 1 || Steps.Count(m => m.Role == Role.Submit) != 1) return "The choice or submit button was recorded more than once.";
+        if (!(choice < randomize && randomize < submit && submit == Steps.Count - 1)) return "The recorded clicks are in an order that cannot be replayed.";
+        if (Steps.Count(m => m.Role == Role.Choice) != 1 || Steps.Count(m => m.Role == Role.Randomize) != 1 || Steps.Count(m => m.Role == Role.Submit) != 1)
+            return "The choice, Randomize or submit button was recorded more than once.";
         foreach (Mark m in Steps)
             if (m.Role == Role.Choice ? !m.ChoiceSound : !m.Sound) return $"The picture of the {m.Label} is missing or damaged.";
         if (Ok == null || !Ok.Sound) return "The OK button of the message box was not recorded.";
@@ -139,8 +136,6 @@ public sealed class SavedSetup
         foreach (Mark m in Back)
             if (!m.Sound) return $"The picture of the {m.Label} is missing or damaged.";
         if (Settings == null) return "The settings are missing.";
-        if (Settings.Name.Length > 0 && !NameGenerator.IsValid(Settings.Name)) return "The fixed name must be 2 to 12 letters.";
-        if (Settings.Surname.Length > 0 && !NameGenerator.IsValid(Settings.Surname)) return "The fixed surname must be 2 to 12 letters.";
         return null;
     }
 

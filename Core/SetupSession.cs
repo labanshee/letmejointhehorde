@@ -28,18 +28,18 @@ public sealed class ClickVerdict
 ///   1. two clicks marking the corners of the character list area,
 ///   2. the button that opens character creation,
 ///   3. the choice (or other option) the person wants - the "choice",
-///   4. the name box,
+///   4. the game's own button that fills in a random name (nothing is ever typed),
 ///   5. the button that creates the character,
 ///   6. the OK button of the "unavailable" message,
 ///   7. the way back to the list (Back button clicks, or just Escape), then "done".
 /// Clicks needed in between (a Next button, a tab) are announced with the
-/// "extra" command before making them; a surname box with "surname".
+/// "extra" command before making them.
 /// </summary>
 public sealed class SetupSession
 {
-    public const string CmdExtra = "extra", CmdSurname = "surname", CmdDone = "done", CmdUndo = "undo", CmdRestart = "restart";
+    public const string CmdExtra = "extra", CmdDone = "done", CmdUndo = "undo", CmdRestart = "restart";
 
-    private enum Stage { ListCorner1, ListCorner2, Open, Choice, Name, Submit, Ok, Back, Done }
+    private enum Stage { ListCorner1, ListCorner2, Open, Choice, Randomize, Submit, Ok, Back, Done }
 
     private sealed class State
     {
@@ -49,7 +49,7 @@ public sealed class SetupSession
         public Mark? Ok;
         public Area? Message, List;
         public double Corner1X, Corner1Y;
-        public bool ExtraArmed, SurnameArmed, ChoicePending, ChoiceOnSubmitPage;
+        public bool ExtraArmed, ChoicePending, ChoiceOnSubmitPage;
         public int Extras, Page;
         public long LastClickMs = long.MinValue;
         public int FrameW, FrameH;
@@ -91,7 +91,6 @@ public sealed class SetupSession
         get
         {
             if (st.ExtraArmed) return "Click the other thing you need to click first (for example a Next button). It will be clicked the same way on every attempt.";
-            if (st.SurnameArmed) return "Click the box where the surname is typed, then type any surname.";
             const string extra = " If you have to click something else first to get there, press \"Other click first\" before you do.";
             return st.Stage switch
             {
@@ -99,8 +98,8 @@ public sealed class SetupSession
                 Stage.ListCorner2 => "Now click the bottom-right corner of that area. Include the empty space where a new character would appear, but not the buttons below it.",
                 Stage.Open => "Click the button that opens character creation.",
                 Stage.Choice => "Click the choice (or other option) you want - the one the game currently refuses. It must not be selected already when you click it." + extra,
-                Stage.Name => "Click the box where the character's name is typed." + extra,
-                Stage.Submit => "Type any name (it will not be used later). If there is a surname box, press \"There is a surname box\". Then click the button that creates the character." + extra,
+                Stage.Randomize => "Click the game's Randomize button, the one that fills in a random name for the character. Do not type a name yourself." + extra,
+                Stage.Submit => "Wait until the random name has appeared. Then click the button that creates the character." + extra,
                 Stage.Ok => "Wait until the game answers with its message that what you chose is unavailable. Then click its OK button.",
                 Stage.Back => "Go back to the character list: click the Back button or press Escape, as often as needed. When the character list is showing, press \"I am back on the character list\".",
                 _ => "Setup is complete.",
@@ -113,11 +112,10 @@ public sealed class SetupSession
     {
         get
         {
-            bool mid = st.Stage is Stage.Choice or Stage.Name or Stage.Submit;
+            bool mid = st.Stage is Stage.Choice or Stage.Randomize or Stage.Submit;
             return new[]
             {
-                new SetupCommand { Id = CmdExtra, Label = st.ExtraArmed ? "Cancel \"other click\"" : "Other click first", Enabled = mid && !st.SurnameArmed },
-                new SetupCommand { Id = CmdSurname, Label = st.SurnameArmed ? "No surname box after all" : "There is a surname box", Enabled = st.Stage == Stage.Submit && !st.ExtraArmed && (st.SurnameArmed || !st.Steps.Any(m => m.Role == Role.Surname)) },
+                new SetupCommand { Id = CmdExtra, Label = st.ExtraArmed ? "Cancel \"other click\"" : "Other click first", Enabled = mid },
                 new SetupCommand { Id = CmdDone, Label = "I am back on the character list", Enabled = st.Stage == Stage.Back },
                 new SetupCommand { Id = CmdUndo, Label = "Undo last step", Enabled = history.Count > 0 && !Finished },
                 new SetupCommand { Id = CmdRestart, Label = "Start over", Enabled = true },
@@ -147,10 +145,6 @@ public sealed class SetupSession
             case CmdExtra:
                 history.Push(st.Clone());
                 st.ExtraArmed = !st.ExtraArmed;
-                return Say(true, "");
-            case CmdSurname:
-                history.Push(st.Clone());
-                st.SurnameArmed = !st.SurnameArmed;
                 return Say(true, "");
             case CmdDone:
                 return Finish(current);
@@ -232,8 +226,8 @@ public sealed class SetupSession
         {
             Stage.Open => Role.Open,
             Stage.Choice => st.ExtraArmed ? Role.Extra : Role.Choice,
-            Stage.Name => st.ExtraArmed ? Role.Extra : Role.Name,
-            Stage.Submit => st.SurnameArmed ? Role.Surname : st.ExtraArmed ? Role.Extra : Role.Submit,
+            Stage.Randomize => st.ExtraArmed ? Role.Extra : Role.Randomize,
+            Stage.Submit => st.ExtraArmed ? Role.Extra : Role.Submit,
             Stage.Ok => Role.Ok,
             _ => Role.Back,
         };
@@ -257,7 +251,6 @@ public sealed class SetupSession
                 next.Steps.RemoveAt(at);
                 next.ChoicePending = false;
                 next.ExtraArmed = false;
-                next.SurnameArmed = false;
                 next.Stage = Stage.Choice;
                 next.LastClickMs = timeMs;
                 history.Push(st);
@@ -319,28 +312,25 @@ public sealed class SetupSession
         {
             Role.Open => "create-character button",
             Role.Choice => "choice button",
-            Role.Name => "name box",
-            Role.Surname => "surname box",
+            Role.Randomize => "random-name button",
             Role.Submit => "submit button",
             _ => $"extra click {++next.Extras}",
         };
         next.Steps.Add(mark);
         next.PreviousFrame = clean;
         next.ExtraArmed = false;
-        next.SurnameArmed = false;
         string notice = "";
         switch (role)
         {
             case Role.Open: next.Stage = Stage.Choice; break;
-            case Role.Choice: next.Stage = Stage.Name; next.ChoicePending = true; break;
-            case Role.Name: next.Stage = Stage.Submit; break;
+            case Role.Choice: next.Stage = Stage.Randomize; next.ChoicePending = true; break;
+            case Role.Randomize: next.Stage = Stage.Submit; break;
             case Role.Submit:
                 next.Stage = Stage.Ok;
                 next.SubmitFrame = clean;
                 next.ChoiceOnSubmitPage = ReadChoiceDuringSetup(next, clean).Selected;
                 break;
             case Role.Extra: notice = "Recorded the extra click."; break;
-            case Role.Surname: notice = "Recorded the surname box."; break;
         }
         return Accept(next, notice);
     }
@@ -362,7 +352,7 @@ public sealed class SetupSession
         Back = new List<Mark>(from.Back),
         List = from.List,
         ChoiceOnSubmitPage = from.ChoiceOnSubmitPage,
-        Settings = new Settings { Speed = Settings.Speed, WaitForIdle = Settings.WaitForIdle, Name = Settings.Name, Surname = Settings.Surname },
+        Settings = new Settings { Speed = Settings.Speed, WaitForIdle = Settings.WaitForIdle },
     };
 
     private ChoiceRead ReadChoiceDuringSetup(State from, Frame f) => Eyes.ReadChoice(Build(from), f);

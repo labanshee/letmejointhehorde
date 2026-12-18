@@ -24,8 +24,6 @@ public sealed class GameChoice
     public string ProcessName { get; set; } = "";
     /// <summary>Title of the window that was chosen; only used to tell several windows of the same program apart.</summary>
     public string WindowTitle { get; set; } = "";
-    /// <summary>Type names as text characters instead of key presses.</summary>
-    public bool TypeAsCharacters { get; set; }
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 

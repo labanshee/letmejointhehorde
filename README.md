@@ -22,7 +22,7 @@ Because it only knows what you show it, it isn't tied to a particular client ver
 
 **Automating input is against Blizzard's Terms of Use, and they can action accounts for it.** Latchkey doesn't try to hide what it's doing. Whether that risk is worth it is your call, on your account. I'm not responsible for what happens to it.
 
-Also know what a successful run leaves you with: a character on the locked faction with a randomly generated name (or a name you set). That's the point, but don't be surprised by it.
+Also know what a successful run leaves you with: a character on the locked faction with whatever name the game's own Randomize button picked. That's the point, but don't be surprised by it.
 
 ## Status
 
@@ -64,12 +64,14 @@ Press **Start setup**. The main window gets out of the way and a bar appears ove
 1. the two corners of your character list,
 2. the button that opens character creation,
 3. the race you want, on the locked faction,
-4. the name box,
+4. the game's Randomize button, the one that fills in a random name,
 5. the button that creates the character,
 6. OK on the "faction unavailable" message,
 7. your way back to the character list.
 
-Click with the real mouse and don't rush; let the cursor rest for a moment before each click. If you need an extra click along the way (a Next button, a tab), press **Other click first** on the bar before you make it. There's a button for a surname box if your client has one, plus **Undo last step** and **Start over**.
+Click with the real mouse and don't rush; let the cursor rest for a moment before each click. If you need an extra click along the way (a Next button, a tab), press **Other click first** on the bar before you make it. There are also **Undo last step** and **Start over**.
+
+Latchkey never types a name. On every attempt it clicks Randomize and takes whatever the game fills in, so don't type one during setup either.
 
 If the bar is sitting on top of something you need to click, **Move this bar to the other edge**. Don't resize the game window during setup.
 
@@ -95,8 +97,6 @@ When a character is created, Latchkey stops, brings its window forward and sound
 | --- | --- |
 | Speed | Wait between attempts: slow (60–120 s), normal (20–40 s), fast (6–12 s). Hammering the server is unlikely to help and is easier to notice, so I'd leave it on normal. |
 | Wait until idle | Only start an attempt once you've left the mouse and keyboard alone for a few seconds. |
-| Fixed name / surname | Leave empty for a new random name on every attempt, or set your own (2–12 letters). |
-| Typing | Names are typed with real key presses. If WoW ignores them, switch to "as text characters". |
 
 ## Safety checks
 
@@ -115,7 +115,7 @@ Everything it writes lives in `%APPDATA%\Latchkey`:
 | File | What it is |
 | --- | --- |
 | `setup.json` | What you showed it during setup (small crops of the things you clicked) and your settings. |
-| `game.json` | Which window is the game, and the typing mode. |
+| `game.json` | Which window is the game. |
 | `log.txt` | One detailed line for everything a run saw and did, with the match scores. This is what to look at when something goes wrong. Rolls over at 5 MB. |
 | `pictures\` | Screenshots of the game window it chose to keep, such as an unexpected message or an unknown screen. Capped at 200. |
 
