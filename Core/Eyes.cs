@@ -39,11 +39,18 @@ public sealed class Sight
     /// <summary>For Creation: the page number (1, 2, ...). Otherwise 0.</summary>
     public int Page { get; init; }
     public IReadOnlyList<MarkScore> Scores { get; init; } = Array.Empty<MarkScore>();
+    /// <summary>The race button is on screen.</summary>
     public bool ChoiceVisible { get; init; }
     /// <summary>Only meaningful when ChoiceVisible.</summary>
     public bool ChoiceSelected { get; init; }
     /// <summary>0 = exactly the selected look, 1 = exactly the unselected look. Only meaningful when ChoiceVisible.</summary>
     public double ChoiceRatio { get; init; }
+    /// <summary>The class button is on screen.</summary>
+    public bool ClassVisible { get; init; }
+    /// <summary>Only meaningful when ClassVisible.</summary>
+    public bool ClassSelected { get; init; }
+    /// <summary>As ChoiceRatio, for the class. Only meaningful when ClassVisible.</summary>
+    public double ClassRatio { get; init; }
     /// <summary>For message boxes: likeness of the text to the recorded "unavailable" message.</summary>
     public double MessageLikeness { get; init; }
     /// <summary>One line with the screen and all numbers, for logs and displays.</summary>
@@ -76,7 +83,7 @@ internal struct ChoiceRead
     public bool Visible, Selected, Unselected;
     public double Ratio, DistSelected, DistUnselected;
     public string Numbers => string.Create(CultureInfo.InvariantCulture,
-        $"choice likeness {Hit.Score:F2} (needs {Tuning.ChoiceVisibleMin:F2} to be visible), ratio {Ratio:F2} (selected <= {Tuning.ChoiceSelectedMax:F2}, unselected >= {Tuning.ChoiceUnselectedMin:F2}), distance to selected look {DistSelected:F1}, to unselected look {DistUnselected:F1}");
+        $"likeness {Hit.Score:F2} (needs {Tuning.ChoiceVisibleMin:F2} to be visible), ratio {Ratio:F2} (selected <= {Tuning.ChoiceSelectedMax:F2}, unselected >= {Tuning.ChoiceUnselectedMin:F2}), distance to selected look {DistSelected:F1}, to unselected look {DistUnselected:F1}");
 }
 
 /// <summary>Looks at pictures. Clicks nothing.</summary>
@@ -133,9 +140,12 @@ public static class Eyes
         return best;
     }
 
-    internal static ChoiceRead ReadChoice(SavedSetup setup, Frame f)
+    /// <summary>Reads the race button: is it on screen, and is it selected?</summary>
+    internal static ChoiceRead ReadChoice(SavedSetup setup, Frame f) => ReadChoice(setup, setup.ChoiceMark, f);
+
+    /// <summary>Reads a button that has a selected and an unselected look (the race or the class).</summary>
+    internal static ChoiceRead ReadChoice(SavedSetup setup, Mark choice, Frame f)
     {
-        Mark choice = setup.ChoiceMark;
         Hit hit = Find(setup, choice, f, choice.PatchBytes, choice.SelectedBytes);
         byte[] now = Px.Patch(f, hit.Cx, hit.Cy, choice.PatchW, choice.PatchH);
         double ds = Px.Difference(choice.SelectedBytes, choice.PatchW, choice.PatchH, now, choice.PatchW, 0, 0, choice.MaskBytes);
@@ -186,7 +196,7 @@ public static class Eyes
     {
         public Sight Sight = new();
         public Hit OkHit, OpenHit;
-        public ChoiceRead Choice;
+        public ChoiceRead Choice, Class;
         public Dictionary<Mark, Hit> Hits = new();
     }
 
@@ -201,15 +211,16 @@ public static class Eyes
 
         var scores = new List<MarkScore>();
         var text = new System.Text.StringBuilder();
-        ChoiceRead choice = default;
+        ChoiceRead choice = default, klass = default;
         foreach (Mark mark in setup.AllMarks())
         {
             Hit hit;
             double needed;
-            if (mark.Role == Role.Choice)
+            if (mark.TwoLooks)
             {
-                choice = ReadChoice(setup, f);
-                hit = choice.Hit;
+                ChoiceRead read = ReadChoice(setup, mark, f);
+                if (mark.Role == Role.Class) klass = read; else choice = read;
+                hit = read.Hit;
                 needed = Tuning.ChoiceVisibleMin;
             }
             else
@@ -222,9 +233,11 @@ public static class Eyes
             text.Append(CultureInfo.InvariantCulture, $"{(text.Length > 0 ? ", " : "")}{mark.Label} {hit.Score:F2}");
         }
         inside.Choice = choice;
-        if (choice.Visible) text.Append(CultureInfo.InvariantCulture, $"; choice ratio {choice.Ratio:F2} = {(choice.Selected ? "selected" : choice.Unselected ? "not selected" : "unclear")}");
+        inside.Class = klass;
+        if (choice.Visible) text.Append(CultureInfo.InvariantCulture, $"; race ratio {choice.Ratio:F2} = {(choice.Selected ? "selected" : choice.Unselected ? "not selected" : "unclear")}");
+        if (klass.Visible) text.Append(CultureInfo.InvariantCulture, $"; class ratio {klass.Ratio:F2} = {(klass.Selected ? "selected" : klass.Unselected ? "not selected" : "unclear")}");
 
-        bool Seen(Mark m) => inside.Hits[m].Score >= (m.Role == Role.Choice ? Tuning.ChoiceVisibleMin : Tuning.ButtonMin);
+        bool Seen(Mark m) => inside.Hits[m].Score >= (m.TwoLooks ? Tuning.ChoiceVisibleMin : Tuning.ButtonMin);
 
         ScreenKind kind;
         int page = 0;
@@ -252,7 +265,7 @@ public static class Eyes
             int pages = setup.Steps.Max(m => m.Page);
             for (int p = 1; p <= pages; p++)
             {
-                int count = setup.Steps.Count(m => m.Page == p && m.Role != Role.Choice && Seen(m));
+                int count = setup.Steps.Count(m => m.Page == p && !m.TwoLooks && Seen(m));
                 if (count > 0 && count >= bestCount) { bestCount = count; page = p; }
             }
             if (page == 0 && any) page = choice.Visible ? setup.ChoiceMark.Page : Math.Max(1, pages);
@@ -268,6 +281,9 @@ public static class Eyes
             ChoiceVisible = choice.Visible,
             ChoiceSelected = choice.Selected,
             ChoiceRatio = choice.Ratio,
+            ClassVisible = klass.Visible,
+            ClassSelected = klass.Selected,
+            ClassRatio = klass.Ratio,
             MessageLikeness = messageLikeness,
             Summary = $"{name} ({text})",
         };

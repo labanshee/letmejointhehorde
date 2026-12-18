@@ -25,21 +25,24 @@ public sealed class ClickVerdict
 ///
 /// The person is led through fixed steps; each click is taken to be the thing
 /// the current instruction asks for:
-///   1. two clicks marking the corners of the character list area,
-///   2. the button that opens character creation,
-///   3. the choice (or other option) the person wants - the "choice",
-///   4. the game's own button that fills in a random name (nothing is ever typed),
-///   5. the button that creates the character,
-///   6. the OK button of the "unavailable" message,
-///   7. the way back to the list (Back button clicks, or just Escape), then "done".
-/// Clicks needed in between (a Next button, a tab) are announced with the
-/// "extra" command before making them.
+///   1, 2. two clicks marking the corners of the character list area,
+///   3. the button that opens character creation,
+///   4. the race the person wants (the thing the game refuses),
+///   5. the class the person wants,
+///   6. the Customize button, which leads on to the page with the name,
+///   7. the game's own button that fills in a random name (nothing is ever typed),
+///   8. the Finish button, which creates the character,
+///   9. the OK button of the "unavailable" message,
+///  10. the way back to the list: the Back button, usually twice (or Escape).
+/// Setup ends by itself when the character list is showing again (Arrived),
+/// or with the "done" command. Any other click needed in between is announced
+/// with the "extra" command before making it.
 /// </summary>
 public sealed class SetupSession
 {
     public const string CmdExtra = "extra", CmdDone = "done", CmdUndo = "undo", CmdRestart = "restart";
 
-    private enum Stage { ListCorner1, ListCorner2, Open, Choice, Randomize, Submit, Ok, Back, Done }
+    private enum Stage { ListCorner1, ListCorner2, Open, Choice, Class, Customize, Randomize, Submit, Ok, Back, Done }
 
     private sealed class State
     {
@@ -49,7 +52,8 @@ public sealed class SetupSession
         public Mark? Ok;
         public Area? Message, List;
         public double Corner1X, Corner1Y;
-        public bool ExtraArmed, ChoicePending, ChoiceOnSubmitPage;
+        public bool ExtraArmed, ChoiceOnSubmitPage, ClassOnSubmitPage;
+        public int Pending = -1;       // place in Steps of the race or class just clicked: its selected look shows only in the pictures before the next click
         public int Extras, Page;
         public long LastClickMs = long.MinValue;
         public int FrameW, FrameH;
@@ -83,25 +87,30 @@ public sealed class SetupSession
 
     /// <summary>Which of the main steps the person is on (1-based) and how many there are.</summary>
     public int StepNumber => Math.Min(StepCount, (int)st.Stage + 1);
-    public int StepCount => 8;
+    public int StepCount => 10;
 
     /// <summary>What to tell the person right now.</summary>
     public string Instruction
     {
         get
         {
-            if (st.ExtraArmed) return "Click the other thing you need to click first (for example a Next button). It will be clicked the same way on every attempt.";
+            if (st.ExtraArmed) return "Click the other thing you need to click first. It will be clicked the same way on every attempt.";
             const string extra = " If you have to click something else first to get there, press \"Other click first\" before you do.";
+            const string notYet = " It must not be selected already when you click it: if it is, press \"Other click first\", click a different one, then click yours.";
             return st.Stage switch
             {
                 Stage.ListCorner1 => "Bring the game to its character list. What you want must still be unavailable right now. Then click the top-left corner of the area where your characters are listed.",
                 Stage.ListCorner2 => "Now click the bottom-right corner of that area. Include the empty space where a new character would appear, but not the buttons below it.",
                 Stage.Open => "Click the button that opens character creation.",
-                Stage.Choice => "Click the choice (or other option) you want - the one the game currently refuses. It must not be selected already when you click it." + extra,
+                Stage.Choice => "Select your race: click the race you want - the one the game currently refuses." + notYet,
+                Stage.Class => "Select your class: click the class you want." + notYet,
+                Stage.Customize => "Click the Customize button, the one that takes you on to the page with the name." + extra,
                 Stage.Randomize => "Click the game's Randomize button, the one that fills in a random name for the character. Do not type a name yourself." + extra,
-                Stage.Submit => "Wait until the random name has appeared. Then click the button that creates the character." + extra,
-                Stage.Ok => "Wait until the game answers with its message that what you chose is unavailable. Then click its OK button.",
-                Stage.Back => "Go back to the character list: click the Back button or press Escape, as often as needed. When the character list is showing, press \"I am back on the character list\".",
+                Stage.Submit => "Wait until the random name has appeared. Then click Finish, the button that creates the character." + extra,
+                Stage.Ok => "Wait until the game answers with its message that what you chose is unavailable. Then click OK on that message.",
+                Stage.Back => st.Back.Count == 0
+                    ? "Now go back to the character list: click the game's Back button. It usually takes two clicks, one for each page."
+                    : "Click Back again if the character list is not showing yet. Setup finishes by itself once it is. If it does not, press \"I am back on the character list\".",
                 _ => "Setup is complete.",
             };
         }
@@ -112,7 +121,7 @@ public sealed class SetupSession
     {
         get
         {
-            bool mid = st.Stage is Stage.Choice or Stage.Randomize or Stage.Submit;
+            bool mid = st.Stage is Stage.Choice or Stage.Class or Stage.Customize or Stage.Randomize or Stage.Submit;
             return new[]
             {
                 new SetupCommand { Id = CmdExtra, Label = st.ExtraArmed ? "Cancel \"other click\"" : "Other click first", Enabled = mid },
@@ -226,41 +235,45 @@ public sealed class SetupSession
         {
             Stage.Open => Role.Open,
             Stage.Choice => st.ExtraArmed ? Role.Extra : Role.Choice,
+            Stage.Class => st.ExtraArmed ? Role.Extra : Role.Class,
+            Stage.Customize => st.ExtraArmed ? Role.Extra : Role.Customize,
             Stage.Randomize => st.ExtraArmed ? Role.Extra : Role.Randomize,
             Stage.Submit => st.ExtraArmed ? Role.Extra : Role.Submit,
             Stage.Ok => Role.Ok,
             _ => Role.Back,
         };
-        int pw = role == Role.Choice ? Tuning.ChoicePatch : Tuning.PatchW, ph = role == Role.Choice ? Tuning.ChoicePatch : Tuning.PatchH;
+        bool twoLooks = role is Role.Choice or Role.Class;
+        int pw = twoLooks ? Tuning.ChoicePatch : Tuning.PatchW, ph = twoLooks ? Tuning.ChoicePatch : Tuning.PatchH;
         if (IsCovered(cx - pw / 2, cy - ph / 2, pw, ph)) return Refuse("The tool's bar is covering the place you clicked." + moveBar);
 
         Frame clean = WithoutGlow(frames, cx, cy, pw, ph);
 
-        // The click before this one selected the choice: only now can its selected look be seen.
-        if (st.ChoicePending)
+        // The click before this one selected the race or the class: only now can its selected look be seen.
+        if (st.Pending >= 0)
         {
-            int at = next.Steps.FindIndex(m => m.Role == Role.Choice);
-            Mark choice = next.Steps[at];
-            if (IsCovered(choice.X - choice.PatchW / 2, choice.Y - choice.PatchH / 2, choice.PatchW, choice.PatchH))
-                return Refuse("The tool's bar is covering the button of your choice, so I cannot see whether it is selected." + moveBar);
-            Mark? done = FinishChoice(choice, clean, last);
+            int at = st.Pending;
+            Mark picked = next.Steps[at];
+            string kind = picked.Kind;
+            if (IsCovered(picked.X - picked.PatchW / 2, picked.Y - picked.PatchH / 2, picked.PatchW, picked.PatchH))
+                return Refuse($"The tool's bar is covering the button of your {kind}, so I cannot see whether it is selected." + moveBar);
+            Mark? done = FinishChoice(picked, clean, last);
             if (done == null)
             {
-                // back to the choice step, dropping the choice click
+                // back to the step of that race or class, dropping its click (it is the latest recorded step)
                 next = st.Clone();
                 next.Steps.RemoveAt(at);
-                next.ChoicePending = false;
+                next.Pending = -1;
                 next.ExtraArmed = false;
-                next.Stage = Stage.Choice;
+                next.Stage = picked.Role == Role.Class ? Stage.Class : Stage.Choice;
                 next.LastClickMs = timeMs;
                 history.Push(st);
                 st = next;
-                string why = "I could not see the button of your choice change when you clicked it, so I cannot tell selected from not selected. Put the game back on the page with that button, press \"Other click first\" and click a different option, then click the one you want again.";
+                string why = $"I could not see the button of your {kind} change when you clicked it, so I cannot tell selected from not selected. It was probably selected already. Put the game back on the page with that button, press \"Other click first\" and click a different {kind}, then click the {kind} you want again.";
                 Say(false, why);
                 return new ClickVerdict { Accepted = false, Message = why };
             }
             next.Steps[at] = done;
-            next.ChoicePending = false;
+            next.Pending = -1;
         }
 
         var mark = new Mark
@@ -278,7 +291,7 @@ public sealed class SetupSession
             mark.Label = "OK button";
             Area? message = st.SubmitFrame == null ? null : MessageArea(st.SubmitFrame, clean, cx, cy);
             if (message == null)
-                return Refuse("I cannot see a message box that appeared after you pressed the create button. Wait for the \"unavailable\" message, then click its OK button.");
+                return Refuse("I cannot see a message box that appeared after you pressed Finish. Wait for the \"unavailable\" message, then click its OK button.");
             if (IsCovered(cx + message.X, cy + message.Y, message.W, message.H)) return Refuse("The tool's bar is covering part of the message box." + moveBar);
             next.Ok = mark;
             next.Message = message;
@@ -289,7 +302,7 @@ public sealed class SetupSession
         {
             mark.Label = next.Back.Count == 0 ? "back button" : $"back button {next.Back.Count + 1}";
             next.Back.Add(mark);
-            return Accept(next, "Recorded as a way back. Keep going until the character list is showing.");
+            return Accept(next, next.Back.Count == 1 ? "Recorded the Back button." : $"Recorded Back click {next.Back.Count}.");
         }
 
         // a step of the attempt itself: which creation page is it on?
@@ -311,9 +324,11 @@ public sealed class SetupSession
         mark.Label = role switch
         {
             Role.Open => "create-character button",
-            Role.Choice => "choice button",
+            Role.Choice => "race button",
+            Role.Class => "class button",
+            Role.Customize => "Customize button",
             Role.Randomize => "random-name button",
-            Role.Submit => "submit button",
+            Role.Submit => "Finish button",
             _ => $"extra click {++next.Extras}",
         };
         next.Steps.Add(mark);
@@ -323,12 +338,16 @@ public sealed class SetupSession
         switch (role)
         {
             case Role.Open: next.Stage = Stage.Choice; break;
-            case Role.Choice: next.Stage = Stage.Randomize; next.ChoicePending = true; break;
+            case Role.Choice: next.Stage = Stage.Class; next.Pending = next.Steps.Count - 1; break;
+            case Role.Class: next.Stage = Stage.Customize; next.Pending = next.Steps.Count - 1; break;
+            case Role.Customize: next.Stage = Stage.Randomize; break;
             case Role.Randomize: next.Stage = Stage.Submit; break;
             case Role.Submit:
                 next.Stage = Stage.Ok;
                 next.SubmitFrame = clean;
-                next.ChoiceOnSubmitPage = ReadChoiceDuringSetup(next, clean).Selected;
+                SavedSetup soFar = Build(next);
+                next.ChoiceOnSubmitPage = Eyes.ReadChoice(soFar, soFar.ChoiceMark, clean).Selected;
+                next.ClassOnSubmitPage = soFar.ClassMark is { } klass && Eyes.ReadChoice(soFar, klass, clean).Selected;
                 break;
             case Role.Extra: notice = "Recorded the extra click."; break;
         }
@@ -352,10 +371,28 @@ public sealed class SetupSession
         Back = new List<Mark>(from.Back),
         List = from.List,
         ChoiceOnSubmitPage = from.ChoiceOnSubmitPage,
+        ClassOnSubmitPage = from.ClassOnSubmitPage,
         Settings = new Settings { Speed = Settings.Speed, WaitForIdle = Settings.WaitForIdle },
     };
 
-    private ChoiceRead ReadChoiceDuringSetup(State from, Frame f) => Eyes.ReadChoice(Build(from), f);
+    /// <summary>True while the only thing left is for the game to be back on its character list.</summary>
+    public bool AwaitingList => st.Stage == Stage.Back;
+
+    /// <summary>
+    /// While AwaitingList, show it each new picture of the game: as soon as
+    /// one taken after the latest click shows the character list again, setup
+    /// finishes by itself. True if it did. Says nothing while it has not.
+    /// </summary>
+    public bool Arrived(Frame current)
+    {
+        if (st.Stage != Stage.Back) return false;
+        if (current.TakenMs < st.LastClickMs + Tuning.AfterClickMs) return false; // may still show what was there before the click
+        if (Px.IsBlack(current) || current.W != st.FrameW || current.H != st.FrameH) return false;
+        SavedSetup result = Build(st);
+        if (result.Problem() != null) return false;
+        if (Eyes.Find(result, result.Open, current).Score < Tuning.ButtonMin) return false;
+        return Finish(current);
+    }
 
     private bool Finish(Frame? current)
     {
@@ -366,7 +403,7 @@ public sealed class SetupSession
             if (current.W != st.FrameW || current.H != st.FrameH) return Say(false, "The game window changed size during setup. Press \"Start over\".");
             Hit open = Eyes.Find(result, result.Open, current);
             if (open.Score < Tuning.ButtonMin)
-                return Say(false, "I cannot see the character list yet (the button that opens character creation is not showing). Go back to the character list, move the mouse off that button, and press this again.");
+                return Say(false, "I cannot see the character list yet (the button that opens character creation is not showing). Go back to the character list, move the mouse off that button, make sure this bar is not covering it, and press this again.");
         }
         string? problem = result.Problem();
         if (problem != null) return Say(false, problem);

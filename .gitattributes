@@ -1,0 +1,4 @@
+# Windows batch files need Windows line endings, also in a downloaded ZIP
+*.bat text eol=crlf
+# the ready-to-run copy is stored exactly as built
+LatchkeyApp/** -text

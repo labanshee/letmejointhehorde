@@ -92,6 +92,7 @@ internal sealed class SetupController : IDisposable
     private readonly MouseWatch watch;
     private readonly Thread camera;
     private volatile bool active = true;
+    private volatile bool awaitingList; // the session's last step: each new picture is shown to it until the character list is back
     private Rectangle barBounds;
     private string remark = "";
 
@@ -117,7 +118,11 @@ internal sealed class SetupController : IDisposable
         this.ui = ui;
         this.ownWindows = ownWindows;
         Session.Settings = settings;
-        Session.Changed += () => Changed?.Invoke();
+        Session.Changed += () =>
+        {
+            awaitingList = Session.AwaitingList;
+            Changed?.Invoke();
+        };
         camera = new Thread(TakePictures) { IsBackground = true, Name = "Latchkey setup pictures" };
         camera.Start();
         watch = new MouseWatch(OnLeftDown);
@@ -137,11 +142,33 @@ internal sealed class SetupController : IDisposable
         {
             long began = clock.NowMs;
             Frame? picture = game.Capture();
-            if (picture != null) shelf.Add(picture);
+            if (picture != null)
+            {
+                shelf.Add(picture);
+                if (awaitingList) LookForList(picture);
+            }
             else shelf.Clear(); // out of sight: what was seen before may no longer be what is there
             int left = PictureEveryMs - (int)(clock.NowMs - began);
             Thread.Sleep(Math.Clamp(left, 20, PictureEveryMs));
         }
+    }
+
+    /// <summary>
+    /// The person is on the way back to the character list: lets the session
+    /// see this picture (on the user-interface thread), so that setup ends by
+    /// itself as soon as the list is showing again.
+    /// </summary>
+    private void LookForList(Frame picture)
+    {
+        try
+        {
+            ui.BeginInvoke(() =>
+            {
+                if (!active || Session.Finished) return;
+                if (Session.Arrived(picture) && Session.Result != null) Finished?.Invoke(Session.Result);
+            });
+        }
+        catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException) { }
     }
 
     /// <summary>

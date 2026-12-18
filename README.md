@@ -34,20 +34,34 @@ Early. Read this bit.
 
 If you try it, use the check view first (below), watch the first few attempts yourself, and open an issue with your `log.txt` if it misreads something.
 
+## Download and run
+
+You don't need to build anything. A ready-to-run copy is in this repository.
+
+1. On the GitHub page press the green **Code** button, then **Download ZIP**.
+2. Unpack the whole ZIP into a folder. Don't run it from inside the ZIP.
+3. Double-click **RUNME.bat** (or `LatchkeyApp\Latchkey.exe`).
+
+The first time, Windows may show a blue "Windows protected your PC" window, because the program isn't signed. Click **More info**, then **Run anyway**. If Windows says .NET is missing, let it take you to the download and install the **.NET Desktop Runtime 10** (x64), then start Latchkey again.
+
+To update, download the ZIP again and replace the folder. If the setup steps changed between versions, Latchkey tells you the saved setup can't be used; run setup again.
+
 ## Requirements
 
-- Windows 10 or 11
-- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- Windows 10 or 11, 64-bit
+- The [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) to run it (the [.NET 10 SDK](https://dotnet.microsoft.com/download) only if you want to build it yourself)
 - WoW in **windowed** or **borderless** mode, at least 640×720. Exclusive fullscreen can't be captured (you get a black picture, and Latchkey will say so).
 
-## Build
+If you run WoW as administrator, run Latchkey as administrator too. Otherwise Windows silently drops the clicks it sends.
+
+## Build it yourself
 
 ```
 dotnet build App\Latchkey.csproj -c Release
 App\bin\Release\net10.0-windows\Latchkey.exe
 ```
 
-If you run WoW as administrator, run Latchkey as administrator too. Otherwise Windows silently drops the clicks it sends.
+The `LatchkeyApp` folder is made with `dotnet publish App\Latchkey.csproj -c Release -o LatchkeyApp -p:DebugType=None`.
 
 ## Usage
 
@@ -59,17 +73,24 @@ Start WoW and log in as far as the character list. In Latchkey, hit **Refresh th
 
 Do this while the faction is locked. Latchkey needs to see the lock message once so it can recognise it later.
 
-Press **Start setup**. The main window gets out of the way and a bar appears over the game telling you what to click:
+Press **Start setup**. The main window gets out of the way and a bar appears over the game telling you what to click, ten steps in all:
 
-1. the two corners of your character list,
-2. the button that opens character creation,
-3. the race you want, on the locked faction,
-4. the game's Randomize button, the one that fills in a random name,
-5. the button that creates the character,
-6. OK on the "faction unavailable" message,
-7. your way back to the character list.
+1. the top-left corner of your character list,
+2. its bottom-right corner,
+3. the button that opens character creation,
+4. the race you want, on the locked faction,
+5. the class you want,
+6. **Customize**, which takes you on to the page with the name,
+7. the game's Randomize button, the one that fills in a random name,
+8. **Finish**, the button that creates the character,
+9. OK on the "faction unavailable" message,
+10. **Back**, usually twice (once for each page), until the character list is showing again.
 
-Click with the real mouse and don't rush; let the cursor rest for a moment before each click. If you need an extra click along the way (a Next button, a tab), press **Other click first** on the bar before you make it. There are also **Undo last step** and **Start over**.
+Setup ends by itself as soon as it sees the character list again. If it doesn't, press **I am back on the character list** on the bar.
+
+Click with the real mouse and don't rush; let the cursor rest for a moment before each click. There are also **Undo last step** and **Start over**.
+
+Your race and your class must not be selected already when you click them, because Latchkey learns what "selected" looks like by watching them change. If the game opens character creation with yours already selected, press **Other click first** on the bar, click a different one, then click yours. The same button is for any other click your game needs that isn't in the list.
 
 Latchkey never types a name. On every attempt it clicks Randomize and takes whatever the game fills in, so don't type one during setup either.
 
@@ -77,7 +98,7 @@ If the bar is sitting on top of something you need to click, **Move this bar to 
 
 ### 3. Check view
 
-Before the first real run, press **Check view**. It clicks nothing. A small bar over the game shows live what Latchkey thinks it's looking at (character list, creation page, the lock message, unknown) and whether your race shows as selected.
+Before the first real run, press **Check view**. It clicks nothing. A small bar over the game shows live what Latchkey thinks it's looking at (character list, creation page, the lock message, unknown) and whether your race and your class show as selected.
 
 Walk through the screens by hand and make sure each one is recognised. If something isn't, redo setup. This is the one step I wouldn't skip.
 
@@ -102,7 +123,7 @@ When a character is created, Latchkey stops, brings its window forward and sound
 
 Creating a character on the wrong faction would be worse than not creating one, so it's cautious:
 
-- After clicking your race it confirms from the picture that the race is selected. If not, it backs out without pressing create.
+- After clicking your race, and again after clicking your class, it confirms from the picture that it is selected. If not, it backs out without pressing Finish. If one of them is already selected, it leaves it alone.
 - If a button it expects doesn't appear, it backs out.
 - It never clicks on a screen it doesn't recognise. It waits and looks again.
 - It gives up, and tells you why, after repeated unexpected messages, repeated silence from the game, or repeated abandoned attempts.
@@ -125,6 +146,7 @@ The screenshots can show character names. Nothing is uploaded; delete the folder
 
 - `Core/` does the looking and deciding: picture matching, setup, the retry loop. No windows, no input.
 - `App/` is the Windows side: the game window, the floating bars, the main window.
+- `LatchkeyApp/` is the ready-to-run copy built from the two, and `RUNME.bat` starts it.
 
 ## Licence
 

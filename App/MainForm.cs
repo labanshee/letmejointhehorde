@@ -708,7 +708,9 @@ internal sealed class MainForm : Form
         var facts = new List<string>();
         if (sight.Screen == ScreenKind.Black) facts.Add("Switch the game to windowed or borderless mode.");
         if (sight.ChoiceVisible)
-            facts.Add(string.Create(CultureInfo.InvariantCulture, $"Your option: {(sight.ChoiceSelected ? "SELECTED" : "not selected")} (ratio {sight.ChoiceRatio:F2})"));
+            facts.Add(string.Create(CultureInfo.InvariantCulture, $"Your race: {(sight.ChoiceSelected ? "SELECTED" : "not selected")} (ratio {sight.ChoiceRatio:F2})"));
+        if (sight.ClassVisible)
+            facts.Add(string.Create(CultureInfo.InvariantCulture, $"Your class: {(sight.ClassSelected ? "SELECTED" : "not selected")} (ratio {sight.ClassRatio:F2})"));
         if (sight.Screen is ScreenKind.MessageUnavailable or ScreenKind.MessageOther)
             facts.Add(string.Create(CultureInfo.InvariantCulture, $"message text likeness {sight.MessageLikeness:F2}"));
         string scores = string.Join("   ", sight.Scores.Select(s => string.Create(CultureInfo.InvariantCulture, $"{s.Label} {s.Score:F2}{(s.Visible ? " (seen)" : "")}")));

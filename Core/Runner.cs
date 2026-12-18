@@ -61,7 +61,7 @@ public sealed class Runner
     public int SilentFailures { get; private set; }
     /// <summary>Times submitting changed nothing on screen.</summary>
     public int NoReactions { get; private set; }
-    /// <summary>Attempts given up before submitting (a button missing, the choice not selected).</summary>
+    /// <summary>Attempts given up before submitting (a button missing, the race or class not selected).</summary>
     public int Abandoned { get; private set; }
     public RunPhase Phase { get; private set; } = RunPhase.Starting;
 
@@ -479,7 +479,8 @@ public sealed class Runner
             switch (step.Role)
             {
                 case Role.Choice:
-                    SelectChoice(f);
+                case Role.Class:
+                    Select(step, f);
                     break;
 
                 case Role.Randomize:
@@ -504,19 +505,19 @@ public sealed class Runner
     private (Frame, Hit) WaitFor(Mark step)
     {
         long until = clock.NowMs + Tuning.ElementWaitMs;
-        double needed = step.Role == Role.Choice ? Tuning.ChoiceVisibleMin : Tuning.ButtonMin;
+        double needed = step.TwoLooks ? Tuning.ChoiceVisibleMin : Tuning.ButtonMin;
         double best = -1;
         while (true)
         {
             Frame f = Shot();
-            Hit hit = step.Role == Role.Choice ? Eyes.ReadChoice(setup, f).Hit : Eyes.Find(setup, step, f);
+            Hit hit = step.TwoLooks ? Eyes.ReadChoice(setup, step, f).Hit : Eyes.Find(setup, step, f);
             best = Math.Max(best, hit.Score);
             if (hit.Score >= needed)
             {
                 // let the page finish appearing, then look once more
                 Sleep(Tuning.BeforeClickMs);
                 f = Shot();
-                hit = step.Role == Role.Choice ? Eyes.ReadChoice(setup, f).Hit : Eyes.Find(setup, step, f);
+                hit = step.TwoLooks ? Eyes.ReadChoice(setup, step, f).Hit : Eyes.Find(setup, step, f);
                 if (hit.Score >= needed) return (f, hit);
             }
             if (clock.NowMs >= until)
@@ -537,36 +538,42 @@ public sealed class Runner
         Sleep(Tuning.AfterClickMs);
     }
 
-    private void SelectChoice(Frame f)
+    /// <summary>
+    /// Selects the race or the class: clicks its button unless it already
+    /// shows as selected, then waits until the picture shows it selected.
+    /// Abandons the attempt if it never does.
+    /// </summary>
+    private void Select(Mark step, Frame f)
     {
-        ChoiceRead choice = Eyes.ReadChoice(setup, f);
+        string kind = step.Kind;
+        ChoiceRead choice = Eyes.ReadChoice(setup, step, f);
         if (choice.Selected)
         {
-            Log("the choice is already selected, not clicking it: " + choice.Numbers);
+            Log($"the {kind} is already selected, not clicking it: " + choice.Numbers);
             return;
         }
         Click(choice.Hit);
-        Log(F($"clicked choice button at {choice.Hit.Fx:F3},{choice.Hit.Fy:F3}; before the click: {choice.Numbers}"));
+        Log(F($"clicked {step.Label} at {choice.Hit.Fx:F3},{choice.Hit.Fy:F3}; before the click: {choice.Numbers}"));
         Sleep(Tuning.AfterClickMs);
         long until = clock.NowMs + Tuning.ChoiceConfirmMs;
         while (true)
         {
             f = Shot();
-            choice = Eyes.ReadChoice(setup, f);
+            choice = Eyes.ReadChoice(setup, step, f);
             if (choice.Selected)
             {
-                Log("choice selection confirmed: " + choice.Numbers);
+                Log($"{kind} selection confirmed: " + choice.Numbers);
                 return;
             }
             if (clock.NowMs >= until) break;
             Sleep(Tuning.PollMs);
         }
-        Keep(f, "choice");
-        Log("choice selection check FAILED after clicking: " + choice.Numbers);
-        throw new Abandon(F($"the choice did not show as selected after clicking it (ratio {choice.Ratio:F2}, must be at most {Tuning.ChoiceSelectedMax:F2}; likeness {choice.Hit.Score:F2})"));
+        Keep(f, kind);
+        Log($"{kind} selection check FAILED after clicking: " + choice.Numbers);
+        throw new Abandon(F($"the {kind} did not show as selected after clicking it (ratio {choice.Ratio:F2}, must be at most {Tuning.ChoiceSelectedMax:F2}; likeness {choice.Hit.Score:F2})"));
     }
 
-    /// <summary>Looks one last time, checks the choice in that same picture, and only then presses submit.</summary>
+    /// <summary>Looks one last time, checks the race and the class in that same picture, and only then presses submit.</summary>
     private void Submit(Mark step)
     {
         Frame f = Shot();
@@ -577,26 +584,30 @@ public sealed class Runner
             Log(F($"the {step.Label} vanished just before pressing it: likeness {hit.Score:F2}, needs {Tuning.ButtonMin:F2}"));
             throw new Abandon(F($"the {step.Label} vanished just before pressing it (likeness {hit.Score:F2}, needs {Tuning.ButtonMin:F2})"));
         }
-        ChoiceRead choice = Eyes.ReadChoice(setup, f);
-        if (choice.Visible)
+        foreach (Mark pick in setup.Steps.Where(m => m.TwoLooks))
         {
-            if (!choice.Selected)
+            string kind = pick.Kind;
+            ChoiceRead choice = Eyes.ReadChoice(setup, pick, f);
+            if (choice.Visible)
             {
-                Keep(f, "choice");
-                Log("choice check before submitting FAILED: " + choice.Numbers);
-                throw new Abandon(F($"the choice is not selected on the page with the submit button (ratio {choice.Ratio:F2}, must be at most {Tuning.ChoiceSelectedMax:F2})"));
+                if (!choice.Selected)
+                {
+                    Keep(f, kind);
+                    Log($"{kind} check before submitting FAILED: " + choice.Numbers);
+                    throw new Abandon(F($"the {kind} is not selected on the page with the submit button (ratio {choice.Ratio:F2}, must be at most {Tuning.ChoiceSelectedMax:F2})"));
+                }
+                Log($"{kind} check before submitting passed: " + choice.Numbers);
             }
-            Log("choice check before submitting passed: " + choice.Numbers);
-        }
-        else if (setup.ChoiceOnSubmitPage)
-        {
-            Keep(f, "choice");
-            Log("choice check before submitting FAILED, the choice button should be on this page but is not: " + choice.Numbers);
-            throw new Abandon(F($"the choice button cannot be seen on the page with the submit button (likeness {choice.Hit.Score:F2}, needs {Tuning.ChoiceVisibleMin:F2})"));
-        }
-        else
-        {
-            Log("choice button not on the submit page (as in setup); it was confirmed after selecting: " + choice.Numbers);
+            else if (setup.OnSubmitPage(pick))
+            {
+                Keep(f, kind);
+                Log($"{kind} check before submitting FAILED, the {pick.Label} should be on this page but is not: " + choice.Numbers);
+                throw new Abandon(F($"the {pick.Label} cannot be seen on the page with the submit button (likeness {choice.Hit.Score:F2}, needs {Tuning.ChoiceVisibleMin:F2})"));
+            }
+            else
+            {
+                Log($"{pick.Label} not on the submit page (as in setup); it was confirmed after selecting: " + choice.Numbers);
+            }
         }
 
         cancel.ThrowIfCancellationRequested();
